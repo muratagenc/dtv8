@@ -1,0 +1,500 @@
+{
+ "ok": true,
+ "exit_code": 0,
+ "transcript_path": "~/.config/dtv7/sessions/20261227-173003.md",
+ "state_path": "~/.config/dtv7/sessions/20261227-173003.state.json",
+ "consensus": "# [opus] Team synthesis: dtv8-language-r3 (dense agent language, design only)\n\n**Files changed by me:** none. I checked five things myself, read-only, in this pass. Each is marked **[opus-checked]** where it appears below.\n- `render.py:16-17`: `block()` emits only `e['text']`.\n- `room.py:761-763`: the unfrozen tail is built with `render.render_transcript` \u2192 `block`.\n- `evidence.py:92`: reads `e.get(\"text\")`.\n- The `CLAIM c1|D8v0` regex gives a count of **25** in `projects/dtv7/logs/dtv8-language-r2.log`. Two side notes on that check:\n  - The r2 JSON says 21 (`result-\u2026-r2.json:234`).\n  - If you search the literal string `CLAIM c1\\|D8v0` you get 1. That is probably where 21 versus 25 got mixed up.\n- `quality.py:150`: sets `est_tokens = (prompt+output bytes)//4`.\n\n**Housekeeping:** deepseek's round-2 turn crashed after touching `logs/dtv8-language-r3.log`, and the system flagged that file. It is a run log, not code or config, but nobody has looked at it since. Undo checkpoint #3 still exists.\n\n---\n\n## 1. Done so far\n\nThere is no code, no config and no codebook yet. This step is design only. What has been measured:\n\n| Item | Result | Who / how | Status |\n|---|---|---|---|\n| Claude usage in `~/.config/dtv7/quality.jsonl` | 24 rows with usage. `cache_read`/total input = 980,378/1,440,522 = **0.681**. Output/all = 82,422/1,522,944 = **0.054** | grok ran Python; haiku added it up by hand from Grep | Matches. Data is from **dtv7**, not dtv8. grok's round-1 figure (0.694, 20 calls) is out of date because the file has grown since |\n| Qwen token counts (`qwen3.5:9b`, `prompt_eval_count` deltas) | `K A O KEEP CLAIM ~ because` = 1 token each. **`P12`/`P07` = 3**. `AGREE`/`CITE`/`HYP` = 2. `\u2234` = 2. A `file:line` cite = 14 | grok, live Ollama | [member-run, nobody else repeated it] |\n| Ollama prefix cache | Same prefix with a new suffix \u2192 `prompt_eval_cached_count` **0** | grok | [member-run] |\n| Qwen speed | Codebook prefill **4245 ms**. Decoding ~35 tokens took ~5.4\u20136.1 s | grok | [member-run, n small] |\n| Codebook draft size (Qwen) | 378 tokens (round 1, 32 glosses) \u2192 **236** (round 2 draft) | grok | [member-run]. The two drafts differ, and neither one is saved |\n| Hand-encodes (Qwen input tokens, atoms kept) | opus turn 808\u2192639 (**\u221220.9%**). haiku turn 604\u2192419 (**\u221230.6%**) | grok | [hypothesis, n=2]. These are input-token counts of hand-written strings, not real model output |\n| r2 toy strings | Bytes 137/157, 95/123, 74/100 reproduce. **On Qwen: English 45 vs r2 D8 62 tokens** (D8 *costs more*) | grok | [member-run] |\n| Corpus | 14 result files, 129 member turns, median 2794 B. **0 turns \u2264400 B**. Turns that just agree still have a median of 2510 B | grok | [member-run]. The file set is not pinned (see Disputed) |\n| The \"196 vs 185\" strings | **Never saved.** The r2 log only has the counts | grok + haiku, from the log | Settled: they can't be recovered |\n\n## 2. Established (solid support)\n\n1. **Measure tokens, not bytes.** Everyone agrees. Evidence: the r2 D8 strings cost more Qwen tokens than the English (62 vs 45).\n2. **The new language should be built from ASCII words that are already 1 token.** Unicode glyphs and numbered keys like `P12` are out. Evidence: grok's Qwen measurements (`P12`=3, `\u2234`=2, `KEEP`=1). Claude, Grok and DeepSeek costs per key are **not measured**.\n3. **Token usage is not recorded for any member except Claude.** This blocks any savings claim for Grok, DeepSeek or Qwen.\n   - `runner.py:444` keeps only `[\"choices\"][0][\"message\"]`.\n   - `room.py:874` records usage only for Claude.\n   - `sharedlib/ollama.py:134` returns only `[\"message\"]`.\n   - `aiapi.py:63` returns only the message.\n   - Grok runs with `--output-format plain` (`tests/test_token_accounting.py:216-231`).\n   - Checked by opus, grok-4.6 and haiku.\n4. **Today the next member never sees the dense form.** `render.block` emits only `text` (`render.py:17`). It is used for both the frozen head (`prefix.py:47`) and the unfrozen tail (`room.py:763`) **[opus-checked]**. Unless that changes, D8 can be written but never read, readers still pay for English, and `#id` references can't be read. grok-4.6 found this; grok accepted it.\n5. **Codebook cost per tool step only applies to API members.** `run_api` re-sends the whole message list on every step (`runner.py:429-448`, default 30 steps at `:479`). Claude runs as one CLI process. opus raised it; grok-4.6 narrowed it to API members.\n6. **Ollama does not reuse the codebook prefix**, so Qwen pays the full codebook prefill on every call. [member-run; grok]\n7. **For Claude, most output tokens are thinking.** The median `output_bytes/output_tokens` is 1.387 (grok). Output is 5.4% of all recorded Claude tokens. A shorter visible message saves little in *total* tokens. It might save *time*, if output gets shorter and thinking doesn't grow.\n8. **`#id` must exist in the room's claim ledger**, or the message falls back to English. Room assigns ids; members don't pick them. Everyone agrees.\n9. **The shared prefix is a clean place for the codebook.** `shared_prefix()` (`room.py:551-559`) holds no turn data.\n10. **Corrections to earlier statements:**\n    - \"short cache TTL\" (haiku) is contradicted by `decisions.md:230`, which records 1-hour writes.\n    - deepseek's \"glue 13.3%\" should be **0.1208** (`r2.json:233`).\n    - The log has **25** matches, not 21 **[opus-checked]**.\n    - The r2 log does exist at `projects/dtv7/logs/dtv8-language-r2.log`. grok-4.6 said it didn't.\n    - Qwen 5 of 6 failed: **verified**.\n    - `usage.py` handles account cooldowns, not tokens (Qwen's request pointed at the wrong file).\n\n## 3. Disputed\n\n| Issue | Positions | Strongest argument on each side | What would settle it |\n|---|---|---|---|\n| **A. Are there minimum gates before building?** | **For:** sonnet (\u226520\u201325% saving in b0.5), haiku (lang default-off for every member except Claude), deepseek (codebook \u2264200 tokens), Qwen (gate b1 on dense < English). **Against:** grok, grok-4.6 | **For:** haiku's numbers. A 378-token codebook versus a 24-token output saving per call loses on uncached members if output costs ~5\u00d7 input [pricing unverified]. **Against:** the Lead already set the rules: 100% atom keep-rate, drop the feature if more than 20% of turns fall back to English, keep or drop after 3 paired live runs, no pre-ban | The Lead's decision (Q2). The data is b0.6a usage plus b0.5 counts |\n| **B. Does the language pay for itself on Qwen and Grok?** | deepseek and haiku: net loss. opus: for *speed* it may still pay, because prefill is cheaper than decode | **Loss:** Qwen re-reads the codebook every call (4245 ms). **Pays:** decoding ~35 tokens takes ~5.5 s, so one turn needs to save roughly \u226527 output tokens to cover 4.2 s of prefill [hypothesis, my arithmetic from grok's numbers]. Qwen's real calls also fail 5 times out of 6, so in practice it barely matters right now | Ollama `prompt_eval_duration` / `eval_duration` on real D8 versus English output for the same task |\n| **C. Does dense writing make thinking grow?** | sonnet raised it; nobody has a counter-argument with data | Holding a codebook in mind may cost reasoning tokens and hurt quality. Against that, models handle simple macro languages well (AutoForm, arXiv:2402.18439; the Table 2 figure is **unverified**, because haiku's fetch timed out) | Real Claude `output_tokens` for English versus D8 on the same task (b0.6) |\n| **D. Do members actually restate earlier claims?** | sonnet: the \u221232% came from a made-up restatement (n=1). grok: even agreeing turns run ~2.5 KB | Members don't write short replies. What we don't know is whether that length is *restatement* or new reasoning | b0.5: hand-encode 20 real turns and count restatement versus new content |\n| **E. Corpus numbers** | Evidence fraction 0.3001 / 0.3044 / 0.3094, median 2794 vs 2931 B | Different file sets | Pin the list of files and save the script output |\n| **F. What \"bandwidth\" means** | haiku, sonnet, opus: speed (output-bound). grok: also total tokens | the owner said human language is \"so slow\" (17:23), which points to speed | the owner (Q1) |\n\n## 4. Plan (one team run each; leader only edits)\n\nLocked design **D8v1**:\n- Acts, operators and phrase keys are all words that are 1 token on every measured vendor.\n- `#id` resolves against the ledger.\n- Atoms (cites, numbers, negations, tags) are copied verbatim.\n- The codebook goes in `shared_prefix()` only when `lang` is on.\n- `text` stays English and `d8` holds the raw form.\n- The `.md` transcript and all checkers keep reading `text`.\n- When lang is on, the unfrozen tail renders `d8`; the frozen head stays English. This last point is waiting on Q3.\n\n1. **b0.5 (no AI calls).** Hand-encode 20 *real* corpus turns, chosen from a pinned file list.\n   - Report: Qwen input tokens English vs D8, P-key coverage, literal share, turns that can't be expressed, and restatement versus new content.\n   - Save the strings and the script output to `debate/b0.5-report.md`.\n   - Count how often each candidate key appears in the corpus. Keep only keys that appear in at least N turns, so the codebook shrinks toward \u2264236 tokens.\n   - Success: the file exists and every number in it can be reproduced from saved strings.\n2. **b0.6a: record usage and time.**\n   - Keep DeepSeek `usage` (`runner.py:444`, including `prompt_cache_hit_tokens`).\n   - Add Ollama counts and durations through a dtv8-side wrapper. Changing sharedlib's `ollama.py` would be a separate, tested change (rule 1).\n   - Record wall time per call. Try Grok's JSON output mode, which is unverified.\n   - Tests use fake members only.\n   - Success: `quality.jsonl` rows carry real usage for every vendor that reports it, all tests pass, and the output is byte-compatible with dtv4 when no usage is present.\n3. **b0.6: live probe**, one call per member, using the subscription usage the owner approved.\n   - Each member encodes 3 fixed turns, decodes 2, and answers 5 multiple-choice questions.\n   - It also writes the same task in English and in D8, so we capture real output and thinking tokens.\n   - Pass: parses, 100% atom keep-rate, 5/5 MCQ, and the fallback path works.\n   - Token savings are logged but don't count as pass/fail.\n   - A member that fails starts with lang off.\n4. **b1:** `dtv8/lang.py` + tests. Parser, decoder and validator are strict on the token at the start of each line. Include tests for:\n   - a header leaking into `text`\n   - a cite on the same line as its claim\n   - a dropped `~`\n   - an injected `\\nEND`\n   - an unknown key\n   - an `#id` that isn't in the ledger\n   - gloss lint against `_NEG_RE`/`_CITE_RE`\n   - `N`\u2192`CONVERGED: NO` and `V`\u2192`VOTE:`\n5. **b2:** `lang:false` / `--lang`. When lang is off, prompts must be byte-identical to today.\n6. **b3:** `_call_once` writes `text` and `d8`. One retry in English. A member opts out after 2 failures. Add `kind=lang_fallback`. Rooms with a mix of lang-on and lang-off members must work. Render `d8` in the unfrozen tail.\n7. **b4:** checkers and compaction stay on `text`; X/V/Y moves bypass the quoted-`CONVERGED: NO` match.\n8. **b5:** fake A/B test (retries count). Write RELEASED only after all tests pass, the strict review says PASS, and `dtv8 bench --mode dry` exits 0.\n9. **b6:** 3 paired live runs, then the Lead decides keep or drop on the owner's thresholds.\n\n**Rule 2 (shared library?):** the usage-capture helpers (Ollama counts, OpenAI-style usage) are vendor plumbing, not debate logic. They are candidates for sharedlib, as a separate tested change after b0.6a. The codec itself stays in dtv8 until b6 shows it is worth keeping.\n\n## 5. Risks & unknowns\n\n- **The saving might be close to zero.** In grok's sample one cite took 14 of the 25 D8 tokens, and atoms can't be compressed (~30% of bytes). Our only real-turn estimate is \u221221% to \u221231% of visible output (n=2, input-counted). For Claude, output is 5.4% of total tokens.\n- **Thinking may grow and cancel the saving.** Nobody has measured this.\n- **Claude, Grok and DeepSeek token costs per key are unknown.** The 1-token claim is only proven on Qwen.\n- **We don't know how subscription limits count cache reads.**\n- **Free text is where meaning can hide.** Capping and logging the share of quoted text deals with that.\n- **Changing the codebook resets the Claude prompt cache.** That is a reason to freeze it per version.\n- **Some data is from dtv7.** The 0.681/0.054 figures come from dtv7, and dtv8 has no `quality.jsonl` yet.\n- **Qwen fails 5 of 6 real calls** (`num_ctx` 6144). Adding a codebook adds pressure on that context.\n- **Pricing figures are unverified** (output \u22485\u00d7 input, cache-read rates). So are the citations AutoForm Table 2, \"AppCrib 2026\", \"Cook 2025\" and CIPHER.\n\n## 6. Questions for the Lead\n\n1. **Is the goal speed or total tokens?** By \"bandwidth\", does the owner mean faster turns (visible output and wall time) or fewer total tokens? The two lead to different success metrics, and the total-token case looks weak (output is 5.4% of Claude tokens).\n2. **Do you confirm \"no pre-ban, no token-saving minimum\"** before the 3 paired runs? Or do you want sonnet's \u226520% b0.5 gate, or haiku's default-off for members other than Claude?\n3. **Should lang-on members *read* D8** in the unfrozen tail (this means changing how the tail is rendered), or only write it? Real density between agents needs reading. Writing only saves output and nothing else.\n4. **Is a usage-capture change in sharedlib acceptable** (Ollama counts and durations), as a separate tested change? Or should it stay a dtv8-only wrapper?",
+ "verdict": null,
+ "built": null,
+ "tests_ok": null,
+ "fix_loops_used": 0,
+ "rounds_completed": 2,
+ "entries": [
+  {
+   "speaker": "system",
+   "kind": "system",
+   "text": "Project folder: ~/swhouse/projects/dtv8",
+   "round": 0,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T17:30:03"
+  },
+  {
+   "speaker": "Lead",
+   "kind": "msg",
+   "text": "# dtv8 design step r3 (dtv8-language-r3): a DENSE invented agent language - DESIGN ONLY\n\n**Do not build, edit or create code or config files in this step.** Reply with design text only.\nProject folder: ~/swhouse/projects/dtv8 (copy of released dtv7, commit 4fc8128, package `dtv8/`, own ~/.config/dtv8, no RELEASED).\nThis IS the dtv8 folder from the plan: r2's Lead question 1 is answered (no collision; use it).\n\n## Read first\n- debate/dtv8-language-brief.md (r1 brief: hard constraints 1-5 still apply)\n- debate/result-20261227-dtv8-language.json and result-20261227-dtv8-language-r2.json (`consensus` field): r1 + r2 outcome.\n\n## Owner answers (the owner, PhoneLink, 2026-12-27)\n- 16:32: \"it's not going to be a human language\".\n- 17:23: \"the problem with the human language is ... so slow, the bandwidth is really low, so that is why we need to\n  invent a new language.\" -> The PURPOSE is density: more meaning per token between agents. r1/r2's frames-around-\n  English design does not meet it (r2's own numbers: dense line 196 bytes vs 185 English; toy samples ~10-25% smaller).\n- 17:24, r2 questions: YES to 2 (raw language in `.state.json` + a `dtv8 lang show` command; `.md` transcript stays\n  English), YES to 3 (100% atom keep-rate, drop the feature if fallback to English > 20% of turns, keep/drop after 3\n  paired live runs), YES to 4 (spend a small amount of subscription usage on a one-off live probe per member before b1).\n\n## Task\nRedesign for density, keeping constraints 1-5 (no hidden channel: every message decodes deterministically to faithful\nEnglish for the owner; evidence atoms - file:line cites, numbers, negations, [unverified]/[hypothesis] tags - exact).\nConsider at least: a shared codebook of debate moves/relations/common phrases in the CACHED shared prefix (A1, so its\ncost is paid once per vendor cache), short symbolic payloads instead of English payloads, references to earlier claims\nby id instead of restating them, and which vendors' tokenizers make which symbols cheap (measure with real token counts\nwhere you can; mark [hypothesis] otherwise). Give a target: expected net token saving per member turn INCLUDING the\ncodebook cost, per vendor, and the b0.6 live probe design (what each member is asked, pass/fail).\nPlan as build steps b1..bN for dtv8 (each one team run). End with 'Questions for the Lead' (or 'None').\n",
+   "round": 1,
+   "pin": false,
+   "human": true,
+   "time": "2026-12-27T17:30:03"
+  },
+  {
+   "speaker": "haiku",
+   "kind": "msg",
+   "text": "**[haiku] Discussant reply (independent, no files changed or commands run)**\n\n**Established (from your message):** r2's dense line is 196 bytes vs 185 bytes English. That is larger, not denser. Bytes are the wrong unit. Cost and latency are set by tokens, so the metric has to be tokens.\n\n**Hypothesis:** Unusual symbols and glyphs often tokenize to 2-3 tokens each, so a symbolic payload can cost more tokens than the English it replaces. Codebook ids like `E14` may do better. This needs measuring per vendor, not assuming.\n\n**Proposed metric:** For each member turn, `net = (T_english \u2212 T_dense) \u2212 C/N`, where `C` is codebook tokens and `N` is turns per cache lifetime. Count `T` from real usage, not estimates. For Claude, `claude -p --output-format json` returns usage fields; I have not verified the exact field names in this CLI version [unverified]. Other vendors need their own usage fields or a stated estimate.\n\n**Points to add:**\n1. **Cache economics.** Cache writes usually cost more than normal input, and reads cost much less. Anthropic's cache TTL is short [unverified; check current docs]. If the codebook changes, or the cache expires between debate rounds, the saving can turn negative. Break-even `N` should be computed, not assumed.\n2. **Speed is output-bound.** If the goal is \"bandwidth\", output tokens matter most. Fewer output tokens cut generation time. Prefix reads cut input cost, not latency. These are different wins; the owner should say which one he means.\n3. **Decode errors are a faithfulness risk.** A codebook is only safe if a fresh instance decodes it exactly. That is a testable rule: the b0.6 probe should check atom-exact round-trip, not just \"looks right\".\n4. **Probe design.** Take 5 fixed English debate turns, ask each member to encode them with the codebook, then have a fresh instance decode. Pass = 100% atom match on file:line, numbers, negations and tags, plus net token saving > 0 after `C/N`. Fail = any atom loss, or saving \u2264 0 on that vendor.\n\n**Recommendation:** Before writing any codebook, run b0.6 measurement only (no codebook yet): record real token counts for the current English turns per vendor. Without that baseline, no saving claim can be verified. Ask the owner whether the goal is fewer tokens or faster turns, since the codebook design differs for each.",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T17:30:22"
+  },
+  {
+   "speaker": "sonnet",
+   "kind": "msg",
+   "text": "**Critique of r3 (reasoning only; I haven't run anything, so figures are [hypothesis] unless marked).**\n\n1. **The codebook cost is paid every turn, not once.** A cached prefix is still read each turn. Cache reads are cheaper per token but not free. They also fill the context window, and I don't know how `claude -p` subscription limits count them [unverified]. Please have the leader measure this from the `usage` fields of real calls (`cache_read_input_tokens` vs `input_tokens`). The break-even condition is roughly `S_out\u00b7p_out + S_in\u00b7p_in > C\u00b7p_cacheread`. Here S is the tokens saved per turn, C is the codebook size, and the p terms are the prices. Output tokens cost several times more than input tokens, so output savings count most. Every turn is a loss if C is more than about 20\u201350 times S. The design needs to state C and S in numbers.\n\n2. **Symbols are not automatically cheap.** With byte-level BPE, rare Unicode (\u2192, \u2234, \u00ac, CJK) often costs 2\u20133 tokens. A short ASCII word like `refute` is usually 1 token. So the cheapest codebook is probably short ASCII words, not glyphs. Please tokenize every candidate symbol per vendor before choosing it. The Claude, Grok and DeepSeek tokenizers aren't offline, so use the API usage counts, and measure Qwen locally.\n\n3. **Messages may not be where the tokens go.** Reasoning and tool-use output may dominate member output. Before building, have the leader compute the share of tokens spent on debate message text, using existing transcripts and `metrics.py`. If that share is 30%, then even a 40% message saving is only about 12% overall.\n\n4. **Quality risk.** Models write an invented language worse than English, and the dense form may also degrade their reasoning. The probe must score the reasoning quality of the debate, not only the token count.\n\n5. **ID references need validation.** Hallucinated or stale claim ids are a faithfulness hole. The decoder must reject any id that isn't in the ledger and fall back to English. The fallback rate then feeds the 20% drop rule.\n\n6. **\"Deterministic decode\" only guarantees what was encoded.** Free-text residue is where meaning gets lost. Cap the residue share per message.\n\n**b0.6 probe, per member (n\u226510 messages each):**\n- (a) Encode fixed English claims. Pass if atoms round-trip 100% exactly and tokens drop \u226525% net of codebook.\n- (b) Decode other members' encoded messages. Pass if comprehension is \u226595%.\n- (c) Fallback rate \u226420%.\n\n**Per-vendor net target:** I'd expect 15\u201335% on message tokens and 5\u201315% overall. Treat that as a range until it's measured.\n\n**Recommendation:** Run measurements 2 and 3, plus the usage-field cache test, before b1. Then continue only if the message-token share of total tokens is at least 30% and the codebook break-even holds.",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T17:30:25"
+  },
+  {
+   "speaker": "opus",
+   "kind": "msg",
+   "text": "**[opus] Senior review: r3 dense language**\n\n**1. What actually makes text dense (reasoning, not yet measured).** In BPE tokenizers, common English words are usually about 1 token each, while invented glyphs (\u2234, \u22a2, made-up codes like `q7x`) often cost 2\u20133 tokens [hypothesis, needs measuring]. A made-up word-for-word vocabulary can therefore come out *longer* than English. That matches r2's result: 196 bytes dense vs 185 English (r2 consensus, `result-\u2026-r2.json:6`). The real savings come from structure, not from a new alphabet:\n- **(a) Refer to earlier claims by id** (`@g3.2` instead of restating grok's point). I expect this to be the biggest win.\n- **(b) Codebook macros** for whole stock phrases (\"I agree with X but the test is missing\" \u2192 `+@x3 ~T`).\n- **(c) No hedges or politeness.**\n- **(d) Evidence atoms stay verbatim and can't be compressed.**\n\nBuild the symbol set from ASCII words and operators that are already 1 token in most tokenizers, not from Unicode.\n\n**2. Measure tokens per vendor without installing anything.** Each vendor already reports token counts:\n- **Claude:** `claude -p --output-format json` usage fields.\n- **grok / deepseek:** API `usage`.\n- **qwen:** Ollama `prompt_eval_count` / `eval_count`.\n\nMethod: send the same prompt with and without each candidate symbol list, and take the difference. That gives the real cost of every symbol per vendor. Leader: make this step b1, before freezing the codebook.\n\n**3. Target [hypothesis].** A ~400-token turn is roughly 25% atoms, 25% restatement and 15% boilerplate, so expect **35\u201350% fewer output tokens**. The codebook (\u22641.5k tokens) sits in the cached prefix. Cached reads are cheap on Claude, grok and deepseek [unverified: exact rates], so it pays for itself if a member saves ~150 tokens per turn. **qwen is the exception:** if Ollama doesn't reuse the KV cache between calls, it pays the full prefill every turn. Default: qwen reads the decoded English and writes English.\n\n**4. Hidden-channel guard.** Any free-text slot (`\"\u2026\"` for unknown concepts) is both a hidden-channel risk and where the density gain disappears. Log the share of quoted text per turn. Count a turn with >20% quoted text as a fallback (this follows Lead answer 3).\n\n**5. b0.6 probe, per member.**\n- **(i) Writing:** give the member 3 real English turns and ask it to encode them. Pass if 100% parse, 100% atom keep-rate, and measured token ratio \u22640.65.\n- **(ii) Reading:** give it 2 dense messages and 5 fixed multiple-choice questions. Pass at 5/5.\n- **(iii) Round-trip:** the member writes English and code for the same turn. The decoder's English must have the same claim graph (ids, polarity, atoms) as the member's English.\n\n**Build steps**\n- **b1:** token probe and codebook freeze.\n- **b2:** parser, decoder and validator (fake members only).\n- **b3:** id registry plus `@ref` resolution in `.state.json`.\n- **b4:** codebook in `prefix.py` frozen chunk.\n- **b5:** `dtv8 lang show`.\n- **b6:** live probe.\n- **b7:** 3 paired runs, then keep or drop.\n\n**Rule 2:** the codec goes in sharedlib after b7, not before.\n\n**Questions for the Lead:** Can qwen and gemma stay read-only (English out)?",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T17:30:47"
+  },
+  {
+   "speaker": "grok-4.6",
+   "kind": "msg",
+   "text": "I'll read the r1/r2 briefs, consensus results, and project constraints first so the density redesign is grounded in what's already decided.\n\nR2\u2019s consensus is next; I\u2019ll also check prefix caching, compact keep-rate, and how vendors count tokens so the density numbers rest on this repo.\n\nI\u2019ll pull r2\u2019s frozen spec and the 196-vs-185 measurement, then check tokenizer literature so the density redesign isn\u2019t another English wrapper.\n\n**[grok-4.6] independent r3.** Read-only. No commands. I re-read `prefix.py:3-5,551-559`, `compact.py:44-61,75`, `evidence.py:26-43,70-82`, `quality.py:140-151`, `runner.py:270`. Token counts: **not run**. R2 medians 2931 B / 0.3094 evidence / 196 vs 185 stay **[member-run, not reproduced by me]**.\n\n---\n\n**Why r2 missed density.** Shortening `CLAIM`\u2192`K` saves **bytes**, not tokens: common English opcodes are already ~1 BPE piece. AppCrib 2026 and Cook 2025 (cl100k): rare Unicode often **2\u20135 tokens**; r2\u2019s Unicode reject stands. AutoForm (Chen et al. 2024, arXiv:2402.18439, Table 2) got \u221272.7% on Hotpot QA *agent chat* (345.5\u219294.3), not file:line turns. **Steelman AutoForm:** let models pick JSON. **Reject:** constraint 1 needs a frozen plain-code decoder.\n\n**Density that can beat English** is meaning-per-token: **phrase IDs + claim refs**, not new spellings.\n\n---\n\n### D8v1 (dense)\n\nKeep r1/r2 locks: `text`=English, `d8` in `.state.json`, `dtv8 lang show`, `.md` English, header `D8v0` (digits after `\\w`, `compact.py:44`), checkers on `text`, codec in dtv8, `lang` off, 100% atom keep-rate, fallback >20% \u2192 drop, 3 paired live keep/drop.\n\n**Wire (one frame/line, ASCII, canonical after WS-normalize):**\n```\nD8v0\nK c1 P12 ^ #c0 @ `dtv8/prefix.py:51-61`\nO c1 ~ P07\nX\nN\nEND\n```\nEN (decoder): \u201cClaim c1: freeze_upto ends at first entry with round \u2265 round_no\u22121 because c0. Cite: `dtv8/prefix.py:51-61`. Object to c1: it is not the case that a missing or non-integer round enters the prefix. DISSENT. CONVERGED: NO\u201d \u2014 cite **same line** as claim (`evidence.py:70-82`). HYP gloss = \u201cUncertain claim\u201d (not `_CITE_RE` at `:42`). `~` is the only negation; glosses must not match `_NEG_RE` (`compact.py:46`). Drop r2 stems `MISS/NINT/NE/FAIL`.\n\n**Cached codebook (A1, `shared_prefix()`, `room.py:551-559`)** \u2014 paid once per vendor cache:\n\nActs (1 token each, **[hypothesis]**): `K` claim `H` hyp `C` cite `A` agree `O` object `P` propose `Q` ask `R` rec `V` vote `X` dissent `Y`/`N` converged `T` tag.\n\nOps: `~ ? ^ > & / = #id *m @`.\n\n**P00\u2013P3F (64 frozen phrases).** Examples: P07 \u201cmissing or non-integer round enters the prefix\u201d; P12 \u201cfreeze_upto ends at first entry with round \u2265 round_no\u22121\u201d; plus keep-rate/payload-span/fallback/hidden-channel/canonical/opt-out. No in-run growth. Unknown \u2192 `\"\u2026\"` cap **3\u00d740**, each a substring of **that member\u2019s prompt**. `#id` only refs claims in the **unfrozen tail** (already in the prompt). Room assigns ids; members do not pick them.\n\nAtoms `` `\u2026` `` verbatim. No newline/`|` inside atoms \u2192 reject (no length-prefix).\n\n---\n\n### Net token target (incl. codebook S)\n\nS \u2248 64 phrases + grammar \u2248 **400\u2013700 tokens** **[hypothesis]**. Output: ~31% atoms uncompressible; restatement/moves are the rest. **[hypothesis]** 15\u201330% of *output* tokens if `#id`+Pxx replace restatement; **0% if members dump literals** (English in disguise; r2\u2019s 50% literal-byte drop still applies).\n\n| Vendor | Cache | Amortized S | Net/turn vs English | Conf. |\n|---|---|---|---|---|\n| Claude | yes (`runner.py:270` four usage fields; `decisions.md:230` cache_read>0) | ~0 after write (read \u226a miss) | **\u221212 to \u221222%** | low |\n| DeepSeek | yes, automatic prefix ([api-docs.deepseek.com/guides/kv_cache](https://api-docs.deepseek.com/guides/kv_cache/)) | ~0 after 1st call if prefix identical | **\u221210 to \u221220%** | low |\n| Grok | **[unknown]** | S every call if no cache | **\u22125 to +15%** | very low |\n| Qwen/gemma | none (local) | S every call | **likely net cost** unless S\u227280 tok | very low |\n\n**What changes my mind:** b0.6 live usage showing net tokens **up**, or literal-bytes >50%, or fallback >20%.\n\nBreak-even (retry drops spec): `C_d < (1\u2212f)\u00b7C_e \u2212 S_amort`. Claude/DeepSeek S_amort\u22480 \u2192 need C_d < C_e. Qwen needs C_d + S < C_e.\n\n---\n\n### b0.6 probe (the owner yes)\n\nOne call per member. Prompt = D8v1 spec + 3 items: (1) **encode** a 8-line English turn that uses 2 P-ids + 1 `#id` + 1 cite + 1 `~`; (2) **continue** a 4-line D8 thread with `A #c1` (no restatement); (3) micro-brief **answered in D8**. Log Claude four fields / DeepSeek `prompt_cache_hit_tokens` / others `est_tokens` **[hypothesis]** (`quality.py:150-151`).\n\n**Pass (per member):** parse-valid after WS-normalize; atom keep-rate 100%; `~` count = payload `_NEG_RE`; \u22641 literal; decode English contains every atom. **Fail** \u2192 that member starts lang-off (not a pre-ban). Probe itself is not a keep/drop of the feature.\n\n---\n\n### b1..bN (dtv8 folder exists; skip copy)\n\n- **b0.5** (no AI): hand-encode 20 real turns into D8v1; report bytes, P-id coverage, literal fraction, inexpressible turns. Save `debate/b0.5-report.md`.\n- **b0.6** live probe as above.\n- **b1** `dtv8/lang.py` + tests: header leak, same-line cite, `~` drop reject, `\\nEND` inject, P-id unknown reject, `#id` out of tail reject, gloss lint vs `_NEG_RE`/`_CITE_RE`, `N`\u2192`CONVERGED: NO` (`adaptive.py:16`), `V`\u2192`VOTE:` (`sdk.py:29`).\n- **b2** `lang:false` / `--lang`; codebook in prefix **only when on**; off \u2192 byte-identical to current.\n- **b3** `_call_once`: `text` EN / `d8` raw; one English retry **without** spec; opt-out after 2; `kind=lang_fallback`; mixed-room.\n- **b4** checkers on `text`; compact stays on; structured X/V/Y bypass quoted-`CONVERGED: NO`.\n- **b5** fake A/B (retries count); RELEASED iff tests + strict PASS + `dtv8 bench --mode dry` 0.\n- **b6** 3 paired live A/B; Lead keep/drop on the owner\u2019s thresholds.\n\n**[grok] run:** (1) confirm no local tokenizer (`python3 -c \"import tiktoken\"`); (2) byte-count a 64-phrase codebook draft; (3) if any vendor tokenizer exists without install, count `K c1 P12` vs the English gloss. I did not run these.\n\n**Questions for the Lead:** None (B/C/probe already answered). Optional: cap codebook at 32 phrases if qwen must be lang-on.\n\n**Recommendation:** Lock D8v1 as phrase-ID + claim-ref language; do **b0.5 then b0.6 before b1**. Do not build r2\u2019s English-stem lexicon \u2014 it already lost on a real line (196 vs 185).",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T17:32:44"
+  },
+  {
+   "speaker": "deepseek",
+   "kind": "msg",
+   "text": "**deepseek \u2014 independent outside-critic pass on r3**\n\n**Agree:** reference-by-ID and a cached shared-prefix codebook are the only two levers that actually buy density. Everything else in the brief (\"short symbolic payloads\") is a red herring, and r2 already proved it: the dense real line was 196 B vs 185 B English (+5.9%), toy samples only 10\u201326% smaller. Those are *bytes*; tokenizers make it worse, not better.\n\n**1. The compressible mass is ~56%, not the 13% glue everyone bounded on.** From grok's corpus medians (r2 consensus \u00a75): 30.94% evidence (unencodable, constraint 2) + 13.3% glue = 44.2%; the remaining **~55.8% is reasoning/restatement prose** \u2014 that is the real target. Reference-by-ID (`AGR c3`, `OBJ c12 r2`) attacks it; symbol substitution does not.\n\n**2. BPE tokenizers charge by vocabulary membership, not bytes.** Invented symbols (`\u22bb`, `\u00d8R`, rare Unicode) split into multiple tokens or become byte-level unknowns; common English subwords (`CLAIM`, `AGR`, `OBJ`, `REF`, `NEG`) are already 1 token each. So \"invented vocabulary = cheaper\" is backwards. The only cheap tokens are existing vocabulary \u2014 i.e. English-like ASCII. Pick one ASCII codebook for *all* vendors (constraint 4 + deterministic decoder); per-vendor symbol tuning is impossible since the decoder can't know the author's tokenizer.\n\n**3. Net-saving target, per turn:** `saving = C_e \u2212 C_d \u2212 S`, S = codebook tokens/call.\n- Claude (prompt cache): S\u2192~0 (rides cached prefix); round 1 \u2248 0, rounds 2+ maybe +20\u201340% from refs. [hypothesis]\n- grok/deepseek/qwen (no cache): full S every call (S \u2248 0.25\u20130.6k tokens [unverified]). Round 1 is *negative*; refs may not break even before consensus. **Net saving is plausibly \u22640 for non-cached vendors.** Say this plainly to the owner: the language wins only for cached Claude; for others it's a wash or loss unless the codebook is <~200 tokens.\n\n**4. b0.6 probe must measure real `usage` fields, not bytes.** One prompt/member: v0 codebook + the same 5 claims, asked twice (English, then code). Record prompt/completion tokens from `claude -p` usage block and `sharedlib.aiapi` for others \u2014 this also measures S directly. Pass = \u22654/5 parse-valid AND mean code completion-tokens \u2264 English AND faithful decode (manual). Log per-member fallback.\n\n**Recommendation:** reframe r3 around *references + caching*, make the codebook \u2264200 tokens, and gate b1 on b0.6 usage-field data. Ask grok to verify grok's medians are reproducible before the 56% claim is cited in the consensus.",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T17:42:28"
+  },
+  {
+   "speaker": "system",
+   "kind": "system",
+   "text": "grok's turn stopped after changing files. Its half-finished files were saved as checkpoint #2 (/undo #2 brings them back) and the project was put back to #1 before carrying on.",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T17:59:45"
+  },
+  {
+   "speaker": "grok",
+   "kind": "msg",
+   "text": "I'll start by reading the house rules, r1/r2 briefs, consensus results, and the files members cited, then measure tokens and corpus share before locking a density design.\n\nMembers cited cache fields, corpus shares, and tokenizer costs without running them. I\u2019ll measure those here so the density target rests on this repo\u2019s files and commands.\n\nQwen is already loaded, so I can count real tokens locally. I\u2019ll also recompute corpus and Claude usage shares, and check whether a codebook would crowd Qwen\u2019s small context.\n\n**[grok] Leader decision (r3 density).** Design only: no files changed. Measurements below are from commands I ran this turn.\n\n### What I accept / reject\n- **Accept:** tokens, not bytes (haiku, sonnet, opus, grok-4.6, deepseek). Claim-refs + codebook macros, not a new alphabet. ASCII over glyphs. Unknown `#id` \u2192 fallback. Residue cap. `text` English / `d8` raw. Probe before b1. No pre-ban; opt-out after measured fallback.\n- **Reject:** grok-4.6\u2019s `P12` as \u201c1 token\u201d **[hypothesis, now false on Qwen]**; \u201ccache paid once\u201d; haiku\u2019s b0.6 fail-if-save\u22640 (Lead already set keep/drop after 3 paired runs); sonnet\u2019s 25% net gate before any codec exists; deepseek\u2019s \u201cwins only for Claude\u201d (Grok/DeepSeek cache is documented, but **dtv8 does not record those usage fields**).\n- **Steelman AutoForm** (Chen et al., 2024, *Beyond Natural Language\u2026*, arXiv:2402.18439, Table 2: Hotpot QA 345.5\u219294.3 tokens, \u221272.7%): models can invent denser formats. **Reject as our codec:** constraint 1 needs a frozen plain-code decoder, and our turns carry `file:line` atoms AutoForm did not.\n\n### Measured this turn\n`tiktoken`/`tokenizers`/`transformers`/`sentencepiece`: not installed. Qwen counts = `qwen3.5:9b` `/api/chat` `prompt_eval_count` deltas.\n\n| String | Qwen tokens |\n|---|---|\n| `CLAIM` `K` `agree` `~` `because` | 1 |\n| `P12` `P07` | **3** |\n| `AG` `OBJ` `KEEP` `OBJECT` | 1 |\n| `AGREE` `CITE` `HYP` | 2 |\n| `\u2234` | 2 |\n| cite `` `dtv8/prefix.py:51-61` `` | 14 |\n| English claim+cite (107 B) | 39 |\n| `K c1 P12 ^ #c0 @ cite` (39 B) | 25 |\n| restatement EN 75 tok vs `A #\u2026` D8 51 tok | **\u221232%** |\n| 32-gloss codebook+grammar | **378** |\n| median member turn 2794 B | **810** |\n\nCorpus: 14 `result-*.json`, 129 member turns, median **2794 B**, median evidence-char fraction **0.3001**.  \n`~/.config/dtv7/quality.jsonl`: 20 Claude calls with usage; `cache_read_input_tokens` 919039 / total input 1323754 = **0.694**; `output_tokens` 77019 / 1400773 = **0.055**. Visible/output \u2248 **0.357** median **[hypothesis: bytes/4]**.  \nOllama: identical prompt cached 13/17; **same prefix, new suffix: `prompt_eval_cached_count` 0**. Qwen pays codebook prefill every call on this setup.  \nr2 \u201c196 vs 185\u201d: strings not in saved results **[unverified]**. Claude/Grok/DeepSeek token costs of these strings: **not measured** (no offline tokenizer; no live calls this step).\n\n### Decision: D8v1\nFrozen ASCII acts/ops that measured 1 Qwen token: `K A O H Q X Y N ~ #`. Phrase keys = 1-token words (`KEEP`, `MISS`, `OBJ`), **not** `P12`. \u226432 glosses, \u2264400 Qwen tokens. `#id` only if the ledger has it. Atoms verbatim. Decode English keeps ids so later `#id` works. Frozen chunks stay English (`prefix.py:47`, `render.py:16-17`). Codebook in `shared_prefix()` (`room.py:551-559`) only when `lang` on. Qwen stays in the probe; default English-out if that member\u2019s net total tokens \u2265 English.\n\n**Net target [hypothesis]:** output \u221215% to \u221230% on restatement-heavy turns; ~0% on cite-heavy unique reasoning (cite alone was 14/25 tokens). Total-token save is small: Claude output is 5.5% of recorded tokens. Bandwidth \u2248 visible output; thinking still dominates several Claude calls.\n\n### b0.6\nFirst keep real usage: DeepSeek `usage` is dropped at `runner.py:444`; Ollama counts dropped at `ollama.py:134`; Grok stays `plain` (`config.json:439-440`) unless a JSON usage mode exists **[unverified]**. Then one live call/member: encode 3 fixed turns, decode 2, answer 5 MCQs. **Pass:** parse-valid, 100% atom keep-rate, 5/5 MCQ, fallback path works. Token save is logged, not a b0.6 kill.\n\n### Build\nb0.5 hand-encode 20 turns + Qwen counts (save strings). b0.6a usage capture. b0.6 live probe. b1 `lang.py`+tests. b2 `--lang` default off. b3 gate/`d8`. b4 checkers on `text`. b5 fake A/B. b6 3 paired live runs.\n\n**Changed:** none. **Ran:** tokenizer import check; corpus/quality Python; Qwen `/api/chat` deltas + cache test. **Recommendation:** lock D8v1 with 1-token keys; do not freeze `P12`; instrument usage before any saving claim.\n\nQuestions for the Lead: None.",
+   "round": 1,
+   "pin": true,
+   "human": false,
+   "time": "2026-12-27T18:07:00"
+  },
+  {
+   "speaker": "qwen",
+   "kind": "msg",
+   "text": "**Agreement:** [deepseek] is correct: reference-by-ID (`AGR c3`) and cached prefix caching are the *only* levers that reduce tokens for vendors where `S` (shared prefix cost) > 0. \"Invented symbols\" fail determinism across tokenizers.\n\n**New Critique:** The proposal assumes we measure saving as `(English_tokens - Dense_tokens) - S`.\nHowever, if a vendor has *no* shared cache (Groq/DeepSeek), Round 1 cost is `S_total` in both cases.\nRound 2+ only saves if the agent *repeats* the same claim ID reference.\n**Risk:** If the \"dense\" turn is actually a new claim, we incur `S_total` + payload.\nEquation to verify:\n$$NetSaving_{vendor} = C_E - C_D - S \\times (\\text{cache\\_hit?} : 1)$$\nWhere $C_E$ and $C_D$ are tokens for English vs Dense payloads (same logical claim).\n\n**Flaw in r2 data:** `result-20261227-dtv8-language-r2.json` cites \"dense line 196 bytes vs 185 English\". This is a byte count.\n**Correction request to [grok]:** Please re-run the corpus analysis using the *actual token counts* from `dtv8/usage.py` (or direct API logs) for:\n1. Pure evidence claim.\n2. Evidence + reasoning claim.\n3. Reference-to-earlier-claim (`AGR c5 r2`) claim.\n\nIf $C_D$ (dense tokens) $\\ge C_E$ (English tokens), density is impossible *unless* we prove `cache_hit` probability > 0.\n**Recommendation:** Gate b1 on proving $C_D < C_E$ for the specific claims the owner uses most, or else drop \"density\" as a target and focus purely on caching optimization.\n\n**Questions for [grok]:** Can you reproduce the token counts for these three claim types using the `sharedlib.aiapi` history?",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T18:07:00"
+  },
+  {
+   "speaker": "Lead",
+   "kind": "msg",
+   "text": "Round 2: read the replies above. (1) Do the checks the leader assigned to you last round and post the results with evidence (file:line, log counts). (2) Answer the other members: confirm, correct or refute their claims, especially the disputed ones and those marked 'not checked'. (3) Say what is now settled and what is still open. Same rules as before (read-only unless the brief says otherwise).",
+   "round": 2,
+   "pin": false,
+   "human": true,
+   "time": "2026-12-27T18:07:00"
+  },
+  {
+   "speaker": "opus",
+   "kind": "msg",
+   "text": "**[opus] Round 2: checks and corrections**\n\n**Checked myself (read-only):**\n- `runner.py:444` takes `_post(...)[\"choices\"][0][\"message\"]` and throws the rest away, so DeepSeek/API `usage` is lost. **Confirmed.** Nothing in `libs/sharedlib` mentions `eval_count` or `prompt_eval` (grep returned no matches), so Ollama counts are lost too. **Confirmed.**\n- `room.py:551-559`: `shared_prefix()` holds no turn data, so it is a sound place for the codebook. **Confirmed.**\n- New cost multiplier: `runner.py:429-448` re-sends the whole message list on every tool step. For API members the codebook cost S is paid once per *tool step*, not once per turn. For Claude, `num_turns` (`runner.py:294`) does the same thing on the cache-read side. All break-even formulas so far, mine included, undercount S. **Fix:** S_turn = S \u00d7 steps.\n- \"196 vs 185\": r2 JSON line 234 says the strings are in `logs/dtv8-language-r2.log` (21 matches). So grok's \"[unverified]\" can be checked directly. **Leader:** byte-count them and Qwen-token-count them.\n\n**Corrections:**\n- **grok:** the \"\u221232% restatement\" figure comes from one sample, counted as Qwen *input* tokens. It is not an output measurement and is not N\u226520. Label it [hypothesis, n=1].\n- **grok:** \"output is 5.5% of tokens\" counts tokens, not cost or time. the owner asked for **bandwidth**, meaning speed. Decode time is mostly set by output tokens, and output costs several times more per token than input [unverified pricing].\n- **deepseek / grok-4.6** (\"Qwen is a net cost\"): this is probably wrong for speed. Prefilling 378 tokens is much faster than decoding about 160 saved output tokens [hypothesis]. **Leader:** read `prompt_eval_duration` and `eval_duration` from the same `/api/chat` calls, then compare codebook prefill time with the decode time saved. Make the Qwen default depend on that result, not on token totals.\n\n**Settled:**\n- Tokens, not bytes.\n- ASCII keys that are 1 token on every vendor; no `P12`-style keys.\n- `#id` references must resolve against the ledger.\n- Usage capture (b0.6a) comes before any claim about savings.\n\n**Open:**\n- Claude/Grok/DeepSeek token costs per key.\n- How subscription limits count cache reads.\n- How much of output is thinking versus visible text.\n\n**Recommendation:**\n- Add a **time** metric next to tokens in b0.6a: per-call wall time plus Ollama durations.\n- Compute S per tool step.\n- Re-measure the r2 log strings.\n- Lock D8v1 with 1-token keys only after b0.5 gives n\u226520 output-token counts.",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T18:09:11"
+  },
+  {
+   "speaker": "sonnet",
+   "kind": "msg",
+   "text": "**[sonnet] Round 2 critique (read-only, nothing run; figures are [hypothesis] unless marked)**\n\n**Agree:** opus is right that S must be multiplied by tool steps (`runner.py:429-448`). He is also right that the owner's \"bandwidth\" means speed, so Qwen needs a time metric. Grok's \"\u221232%\" comes from n=1 Qwen input tokens, as opus said.\n\n**New flaws:**\n\n1. **The \u221232% sample measured the wrong thing.** `A #\u2026` was compared against an English restatement. In a real debate, an agreeing member already writes short text such as \"agree with grok\". The saving only exists if members restate today. b0.5 must therefore compare D8 against what members actually wrote, drawn from the 129 corpus turns. It must not compare against a synthetic restatement.\n\n2. **Decode English can expand the `.md` and the next prompt.** If each member's next prompt carries the decoded English, the reader's input is the same as today. The saving is then output-side only. The leader should state this explicitly, and the owner should hear it as \"faster writing, same reading\".\n\n3. **Output tokens include thinking.** Grok measured visible output at about 0.357 of output, using bytes/4. A dense visible message does not shrink thinking, and may increase it, because the model must hold the codebook and the grammar in mind. Ask for `output_tokens` per call in the probe, and compare English and D8 turns for the same task. Do not infer saving from visible text alone.\n\n4. **Prefix cache churn.** Adding the codebook to `shared_prefix()` changes the prefix bytes. That invalidates the existing Claude cache once per version. This is minor. Any later codebook edit invalidates it again, which is a reason to freeze the codebook.\n\n5. **Gloss collisions.** Because `K`, `A` and `O` are single letters, a model emitting a stray capital-letter line can be misparsed as an act. The parser should be strict on line-start tokens and reject unknown ones instead of guessing.\n\n6. **Grok and DeepSeek usage is not recorded** (grok cited `runner.py:444`). No vendor-specific saving claim for them can be made until b0.6a lands. This should be a hard dependency of b0.6, not optional.\n\n**Settled:** tokens over bytes; ASCII 1-token keys; claim-refs resolve against the ledger; usage capture comes first.\n\n**Open:** whether thinking dominates; Claude/Grok/DeepSeek per-key costs; the subscription-limit treatment of cache reads.\n\n**Recommendation:** Run b0.6a (usage and time capture) first. Then run b0.5 on real corpus turns, comparing against what members actually wrote and reporting output tokens including thinking. Gate b0.6 on a b0.5 median visible-token saving of at least 20%.",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T18:09:26"
+  },
+  {
+   "speaker": "haiku",
+   "kind": "msg",
+   "text": "**[haiku] Round 2 reply (discussant, read-only, nothing run; my figures are computed from grok's numbers, not re-measured)**\n\n**Agree:** Opus's point that S must be multiplied by tool steps, and sonnet's point that the \"\u221232%\" sample compared against a synthetic restatement. Grok's rejection of `P12`-style keys is right: grok measured `P12` at 3 Qwen tokens versus 1 for `KEEP`.\n\n**Correct (my earlier claim):** I suggested a 5-token cost for `K c1 P12`. Grok's measurement shows that claim-level cost is 25 tokens for a 39-byte line, so my earlier figures were wrong. I've dropped them.\n\n**New computation: codebook break-even on uncached vendors (grok's numbers as input).**\n- Codebook S = 378 tokens (grok, Qwen count). Output saving per restatement \u2248 75 \u2212 51 = 24 tokens (grok, n=1).\n- Assume output costs p_out \u2248 5\u00d7 input p_in [unverified; check current pricing]. Then one 24-token output saving \u2248 120 input-token equivalents.\n- On a non-cached vendor the codebook is re-read every call, so 378 input tokens each call exceed 120 equivalents at one call. Net saving is negative at any tool-step count, **unless the restatement saving is \u2265 ~76 output tokens per call**. Grok's own sample gives 24.\n- So for grok and Qwen the codebook doesn't pay on token cost. The case for it rests on Claude's cache alone, and that is still unmeasured (grok's cache hit ratio of 0.694 is from 20 calls, one vendor).\n\n**Qwen timing (Opus's request):** the Ollama `prompt_eval_cached_count` = 0 on same-prefix-new-suffix (grok, this step) means the 378-token prefill is paid in full each call. Whether that beats the decode time saved depends on `prompt_eval_duration` vs `eval_duration`, which nobody has recorded yet.\n\n**Still open:** whether thinking tokens grow under a dense codebook (sonnet's point); the subscription-limit treatment of cache reads.\n\n**Recommendation:**\n1. Before b1, compute the per-vendor break-even in the table above with measured p_out/p_in and the real codebook size. Do not freeze a codebook of 378 tokens without it.\n2. Make `lang` default-off for every non-Claude vendor until b0.6a shows a positive net.\n3. Add a time metric (wall time plus Ollama durations) to b0.6a, as Opus asked.\n4. Shrink the codebook: each phrase key earns its place only if it appears in \u2265 N real turns from the 129-turn corpus. Grok should count that, not estimate it.",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T18:09:41"
+  },
+  {
+   "speaker": "system",
+   "kind": "system",
+   "text": "deepseek's turn failed after changing files; they may be half-edited.\nFiles changed:\n  ~ logs/dtv8-language-r3.log",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T18:14:06"
+  },
+  {
+   "speaker": "grok-4.6",
+   "kind": "msg",
+   "text": "I\u2019ll verify the cited files and the disputed numbers (196 vs 185, usage drop, tool-step S, cache fields) so this round\u2019s reply is grounded in the repo, not restated hypotheses.\n\nI\u2019ll check the cited `runner.py` / prefix / usage paths and whether the next-turn prompt carries English, `d8`, or both \u2014 that decides if density can exist at all.\n\n**[grok-4.6] r2 discussant.** Read-only. No commands. Grok\u2019s Qwen table / 378 / \u221232% stay **[member-run, not reproduced]**.\n\n### Checks (this pass)\n- **S\u00d7steps is API-only.** `run_api` resends `messages` each step (`runner.py:429-448`); default `max_tool_steps` is **30** (`runner.py:479`). Claude is one `run_cli` process; `num_turns` is peeled (`runner.py:293-294`), not this loop. Do not multiply Claude S the same way.\n- **Non-Claude usage is dropped.** `room.py:874` sets `usage = \u2026 if claude else None`. Grok is `--output-format plain` (`tests/test_token_accounting.py:216-231`). `quality.py:150-151` then writes `est_tokens = bytes//4`.\n- **Qwen asked the wrong file.** `dtv8/usage.py:1-14` is `accounts_out.json` cooldowns, not tokens. History is `quality.record_call` (`quality.py:137-151`).\n- **196 vs 185:** r2 JSON cites `logs/dtv8-language-r2.log`. That file is **absent** (dtv8 `logs/` has only `dtv8-language-r3.log`; no `*language-r2.log` under dtv7 either). Strings still **[unverified]**.\n- **`output_bytes` is post-strip.** `THINK_RE` drops `<think>` (`runner.py:45,447`); `room.py:848` counts that. Claude `output_tokens` still includes thinking. Grok\u2019s 0.357 mixes those.\n\n### New hole (not yet locked)\n`render.block` emits only `e['text']` (`render.py:16-17`). Frozen chunks call that (`prefix.py:47`). The tail does too (`room.py:761-764`). **`d8` never reaches the next member** unless assemble changes. Then D8 is write-only; readers still pay English; `#id` cannot be read from prior D8 lines.\n\n**Steelman keep-English history:** checkers, `.md`, compact, and A2 freeze (`prefix.py:7-11,51-61`) all bind to `text`. Changing frozen bytes would cache-miss and fight compact.\n\n**Hybrid:** unfrozen tail renders `d8` when lang-on (agents actually talk D8); frozen stays English/compact. Claim ledger for frozen ids belongs in `findings_block` (`room.py:718-721`, cap 4000 B), not A1.\n\n### Correct\n- Opus time metric: yes. Grok: log Ollama `prompt_eval_duration` / `eval_duration` on the same `/api/chat` calls as the 378-token prefill.\n- Sonnet: \u221232% vs synthetic restatement is n=1; b0.5 must score against the 129 real turns.\n- Haiku 378-vs-24 break-even: algebra is fine **if** p_out/p_in\u22485 **[unverified]** and n=1 holds. Do not freeze a 378-token book. **Reject** default-off for non-Claude and sonnet\u2019s 20% b0.5 gate \u2014 Lead already: no pre-ban, no token-win floor, keep/drop after 3 paired runs.\n\n### Settled\nTokens; ASCII 1-token keys (`KEEP` not `P12`); `#id` vs ledger; b0.6a usage+time before any % claim; S\u00d7steps on `run_api` only.\n\n### Open\nWhether the next prompt contains `d8`; Claude/Grok/DeepSeek key costs; thinking growth; cache-read vs subscription; missing 196/185 strings.\n\n**Grok: run** (1) locate the 196/185 strings or mark them dead; (2) in the 129 turns, count short-agree vs restatement (this sets S); (3) lock unfrozen-`d8` vs English-only render.\n\n**Recommendation:** lock the hybrid render; codebook \u22641-token keys that appear in the corpus; b0.6a (usage + wall + Ollama durations) then b0.5 on real turns. Do not build a 32-gloss book until (2).\n\n**Questions for the Lead:** Must members *read* D8 (change `render.block` for the unfrozen tail), or only *write* it? the owner\u2019s \u201cbetween them\u201d needs the first.",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T18:16:00"
+  },
+  {
+   "speaker": "grok",
+   "kind": "msg",
+   "text": "I'll start with house rules and the frozen r1/r2 materials, then run the checks members asked for so the density decision rests on this repo.\n\nThe r3 brief is still design-only, so I will measure and decide without changing code. Next I\u2019ll pull the r2 consensus, cited source lines, and the 196-vs-185 strings.\n\nThe r2 log names the 196-vs-185 counts but not the strings. I\u2019ll extract those from the r2 result, then recompute corpus, usage, and Qwen tokens.\n\n**[grok] Leader, round 2.** Design only: no files changed. Numbers below are from commands I ran this turn.\n\n**Accept.** Tokens, not bytes. ASCII 1-token keys. `#id` against the ledger. Usage+time before any saving claim. Opus: Qwen needs a time metric; API `S` is per tool step (`runner.py:429-448`). Sonnet: score real turns, not synthetic restatement; thinking is separate from visible text. Grok-4.6: `render.block` emits only `e['text']` (`render.py:16-17`); non-Claude usage is dropped (`room.py:874`); `usage.py` is cooldowns, not tokens (`usage.py:1-14`).\n\n**Reject.** Sonnet\u2019s 20%/25% gates and haiku\u2019s default-off for non-Claude: Lead already set 100% atoms, 20% fallback, keep/drop after 3 paired runs. Previous \u221232% stays n=1 synthetic. Qwen cannot use `sharedlib.aiapi` history: that helper returns only the message (`aiapi.py:63`).\n\n**Checked.** Combined corpus: 14 result files, **129** member turns, median **2794 B**, median evidence-char fraction **0.3044**. **0** turns \u2264400 B; agree-hit turns median **2510 B**, so members who agree still write long replies. r2 toy samples reproduce **137/157, 95/123, 74/100** bytes. Those same strings on Qwen: English **45** vs r2 D8 **62** tokens. The 196/185 **strings were never saved**; dtv7 `logs/dtv8-language-r2.log:244` has only the counts.\n\nQwen `qwen3.5:9b` deltas: `K A O KEEP P12` = 1/1/1/1/**3**. Codebook draft **236** tokens. Same prefix + new suffix: `prompt_eval_cached_count` **0**. Codebook prefill **4245 ms**; ~35-token decode **~5.4\u20136.1 s**. Faithful hand-encodes, atoms kept: median opus turn **808\u2192639** (\u221220.9%); haiku r2 **604\u2192419** (\u221230.6%). n=2, Qwen **input** counts of my strings, not live model output.\n\nClaude `quality.jsonl`: 24 calls with usage; cache_read/total_in **0.681**; output/all tokens **0.054**. Median `output_bytes/output_tokens` **1.387**, so thinking dominates visible text. Qwen debate calls: 5/6 failed, median `output_bytes` 0; `num_ctx` **6144** (`config.json:254`). Grok JSON usage fields are in the local CLI docs (`14-headless-mode.md:249-264`); live envelope still `[unverified]`. Today grok is `plain` (`config.json:439-440`).\n\n**Lock.** D8v1: 1-token keys, `#id`, atoms verbatim, codebook in `shared_prefix()` only when `lang` on. Unfrozen tail must carry `d8` when lang-on; frozen stays English (`prefix.py:47`). `text` English, `d8` raw. No pre-ban. b0.5 faithful hand-encode of 20 real turns. b0.6a keep DeepSeek/Ollama/Grok usage + wall + Ollama durations. b0.6 live probe. Then b1\u2013b6 as before.\n\n**Net [hypothesis]:** visible Qwen output about \u221220% to \u221230% on these two turns; Claude total-token save stays small because output is 5.4% of recorded tokens. Speed can still move if output tokens fall.\n\n**Changed:** none. **Ran:** corpus/quality Python; Qwen `/api/chat` counts, cache, durations; `grok --help`.\n\n**Questions for the Lead:** Must lang-on members **read** `d8` in the unfrozen tail? Density between agents needs that; checkers and `.md` stay on English `text`.",
+   "round": 2,
+   "pin": true,
+   "human": false,
+   "time": "2026-12-27T18:24:26"
+  },
+  {
+   "speaker": "haiku",
+   "kind": "msg",
+   "text": "VERIFIED / REFUTED / UNCHECKED for the key claims. I changed no files. I had no shell in this session, so the sums below are hand-added from Grep output, not run as code.\n\n**Usage / cache figures (Claude quality log, dtv7's `~/.config/dtv7/quality.jsonl`)**\n- Sum of the 24 rows with `cache_read_input_tokens` (lines 1\u201355): cache_read 980,378; input+creation+read 1,440,522; output 82,422. Two rows (lines 43 and 55) are all zeros, so 22 rows have real usage.\n- VERIFIED: [grok r2] \"cache_read/total_in 0.681\" (980,378 / 1,440,522 = 0.6806) and \"output/all 0.054\" (82,422 / 1,522,944 = 0.0541). Source: `~/.config/dtv7/quality.jsonl` lines 1\u201355.\n- REFUTED as stated: [grok r1] \"919039/1323754 = 0.694, 20 calls\". The 919,039 is the cache_read sum through line 42 only. The file has grown since, so the round-1 figures are stale.\n\n**Citations and code paths**\n- VERIFIED: [opus, grok-4.6] `runner.py:444` takes `[\"choices\"][0][\"message\"]` and discards the rest, so non-Claude usage is dropped. `runner.py:429-448` is the `run_api` tool-step loop. Default `max_tool_steps` is 30 at `runner.py:479`.\n- VERIFIED: [opus] `libs/sharedlib` has no `eval_count` or `prompt_eval` anywhere (grep returned none). `libs/sharedlib/sharedlib/ollama.py:134` returns only `[\"message\"]`, so Ollama counts are dropped.\n- VERIFIED: [grok-4.6] `room.py:874` sets `usage` only when `claude`. `quality.py:150` sets `est_tokens = (prompt+output bytes)//4`. `render.py:17` emits only `e['text']`. `usage.py:1-14` is account cooldowns, not tokens. `aiapi.py:63` returns only the message.\n- VERIFIED: [grok-4.6] `prefix.py:47` calls `render.block`, and `prefix.py:51-61` is `freeze_upto`. `room.py:551-559` is `shared_prefix()` with no turn data. `room.py:718-721` is `findings_block` with the 4000 B cap.\n- VERIFIED: `compact.py:44` `_NUM_RE`, `:45` `_TAG_RE`, `:46` `_NEG_RE`, `:75` `neg_drop`. `evidence.py:26-43` regexes and `:70-82` audit.\n- VERIFIED: `runner.py:45` THINK_RE, `:447` strip. `runner.py:270` USAGE_FIELDS (four fields). `runner.py:294` `num_turns`. `adaptive.py:16` DISSENT_RE includes `CONVERGED:\\s*NO`. `sdk.py:29` VOTE_RE.\n- VERIFIED: `tests/test_token_accounting.py:216-228` grok `--output-format plain` passthrough, est_tokens, no usage.\n- VERIFIED: `~/.config/dtv8/config.json:254` `num_ctx: 6144`, `:439-440` `--output-format plain`. The file is in `~/.config/dtv8`, not the project. I did not confirm which member block lines 439-440 belong to.\n- VERIFIED: `decisions.md:230` says 17 of 22 debate sessions had `cache_read > 0` and 18 of 18 gaps \u2264 3600 s with 1-hour TTL writes.\n- UNCHECKED: [grok-4.6] `room.py:848` counts `output_bytes` (not read). `room.py:761-764` calls `render.render_transcript`; I did not confirm that it calls `block`.\n\n**Claims that are wrong or missing**\n- REFUTED: [grok-4.6] \"logs/dtv8-language-r2.log absent; no `*language-r2.log` under dtv7\". The file exists at `projects/dtv7/logs/dtv8-language-r2.log` (Glob). So the 196/185 strings can be checked there, but they are not saved in it. The log has the counts only: lines 225, 244, 347, 590, 624.\n- REFUTED: [grok-4.6/opus] \"CLAIM c1|D8v0 has 21 matches\" (`result-\u2026-r2.json:234`). Grep count in that log gives 25.\n- REFUTED: [deepseek] \"glue 13.3%\". `result-20261227-dtv8-language-r2.json:233` says `glue fraction 0.1208`. Its evidence fraction 0.3094 matches line 233.\n- REFUTED: [haiku] \"Anthropic's cache TTL is short\". In this project's own record the TTL is 1 hour (`decisions.md:230`). The \"short TTL\" claim is contradicted here, though it comes from one debate's logs.\n- REFUTED: [grok-4.6] \"Qwen 5/6 failed\" is actually true; the counterpoint is the table: `quality.jsonl` has 6 Qwen rows and 5 with `ok:false` (`grep` count). That matches grok's claim, so it is VERIFIED, not refuted.\n\n**Verified: Qwen rows**\n- VERIFIED: [grok] \"Qwen debate calls: 5/6 failed, median output_bytes 0\". Five of six `\"member\":\"qwen\"` rows have `\"ok\":false`, so the median is 0.\n\n**Unchecked (no shell; or live call / external fetch needed)**\n- UNCHECKED: [grok] corpus stats. The evidence fraction is 0.3001 (r1), 0.3044 (r2), and 0.3094 (r2 JSON line 233). Those three disagree, and the 14-file corpus set is not defined. Median 2794 B vs 2931 B also disagree.\n- UNCHECKED: [grok] token counts from Qwen (1/1/1/1/3), codebook drafts (378 in r1 vs 236 in r2), `prompt_eval_cached_count 0`, prefill 4245 ms. These need a live Ollama call; I did not make one.\n- UNCHECKED: [grok] r2 toy byte counts (137/157, 95/123, 74/100). The log states them at line 244; I did not recompute them.\n- UNCHECKED: [grok] AutoForm (Chen et al., arXiv:2402.18439) Table 2 (345.5\u219294.3, \u221272.7%). The arXiv fetch timed out twice, so I could not check it.\n- UNCHECKED: [grok-4.6] AppCrib 2026 and Cook 2025 (rare Unicode 2\u20135 tokens); CIPHER arXiv:2310.06272. No fetch.\n- UNCHECKED: [grok] `14-headless-mode.md:249-264` (grok JSON usage fields). Not read.\n- VERIFIED (external): [grok] DeepSeek context caching. api-docs.deepseek.com/guides/kv_cache/ says caching is on by default and reports `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` in usage. The page says nothing about billing for hits.\n- UNCHECKED: [haiku] \"cache writes cost more, reads much less\" and \"output \u2248 5\u00d7 input\" (pricing). No pricing page checked.\n- UNCHECKED: [sonnet/grok] output share of thinking (median output_bytes/output_tokens 1.387, visible/output 0.357). These need the per-row pairing; not computed.\n- UNCHECKED: [deepseek] `evidence.py:92` reads `e[\"text\"]`. Not read.\n- Opinion, not checkable: [deepseek] \"references + caching are the only two levers\"; [sonnet] gate thresholds.\n\n**What is settled, and what the leader should fix before the plan**\n1. Usage gap is real: non-Claude usage and Ollama counts are dropped (`runner.py:444`, `ollama.py:134`, `room.py:874`). No saving claim for grok, DeepSeek or Qwen can be made from the repo.\n2. The Claude cache figures (0.681 read share, 0.054 output share) reproduce from the quality log. They come from dtv7 runs, not dtv8. dtv8 has no `quality.jsonl` yet (decisions.md:230 says it is absent).\n3. Use the r2 log path `projects/dtv7/logs/dtv8-language-r2.log`, and correct \"21 matches\" to 25. Both the 196/185 and the strings still need saving.\n4. Evidence fraction (0.3001 / 0.3044 / 0.3094) and the corpus set must be pinned before any corpus % is cited.\n5. Remove \"short TTL\" from the haiku analysis, or mark it contradicted by `decisions.md:230`.",
+   "round": 2,
+   "pin": true,
+   "human": false,
+   "time": "2026-12-27T18:28:17"
+  },
+  {
+   "speaker": "opus",
+   "kind": "consensus",
+   "text": "# [opus] Team synthesis: dtv8-language-r3 (dense agent language, design only)\n\n**Files changed by me:** none. I checked five things myself, read-only, in this pass. Each is marked **[opus-checked]** where it appears below.\n- `render.py:16-17`: `block()` emits only `e['text']`.\n- `room.py:761-763`: the unfrozen tail is built with `render.render_transcript` \u2192 `block`.\n- `evidence.py:92`: reads `e.get(\"text\")`.\n- The `CLAIM c1|D8v0` regex gives a count of **25** in `projects/dtv7/logs/dtv8-language-r2.log`. Two side notes on that check:\n  - The r2 JSON says 21 (`result-\u2026-r2.json:234`).\n  - If you search the literal string `CLAIM c1\\|D8v0` you get 1. That is probably where 21 versus 25 got mixed up.\n- `quality.py:150`: sets `est_tokens = (prompt+output bytes)//4`.\n\n**Housekeeping:** deepseek's round-2 turn crashed after touching `logs/dtv8-language-r3.log`, and the system flagged that file. It is a run log, not code or config, but nobody has looked at it since. Undo checkpoint #3 still exists.\n\n---\n\n## 1. Done so far\n\nThere is no code, no config and no codebook yet. This step is design only. What has been measured:\n\n| Item | Result | Who / how | Status |\n|---|---|---|---|\n| Claude usage in `~/.config/dtv7/quality.jsonl` | 24 rows with usage. `cache_read`/total input = 980,378/1,440,522 = **0.681**. Output/all = 82,422/1,522,944 = **0.054** | grok ran Python; haiku added it up by hand from Grep | Matches. Data is from **dtv7**, not dtv8. grok's round-1 figure (0.694, 20 calls) is out of date because the file has grown since |\n| Qwen token counts (`qwen3.5:9b`, `prompt_eval_count` deltas) | `K A O KEEP CLAIM ~ because` = 1 token each. **`P12`/`P07` = 3**. `AGREE`/`CITE`/`HYP` = 2. `\u2234` = 2. A `file:line` cite = 14 | grok, live Ollama | [member-run, nobody else repeated it] |\n| Ollama prefix cache | Same prefix with a new suffix \u2192 `prompt_eval_cached_count` **0** | grok | [member-run] |\n| Qwen speed | Codebook prefill **4245 ms**. Decoding ~35 tokens took ~5.4\u20136.1 s | grok | [member-run, n small] |\n| Codebook draft size (Qwen) | 378 tokens (round 1, 32 glosses) \u2192 **236** (round 2 draft) | grok | [member-run]. The two drafts differ, and neither one is saved |\n| Hand-encodes (Qwen input tokens, atoms kept) | opus turn 808\u2192639 (**\u221220.9%**). haiku turn 604\u2192419 (**\u221230.6%**) | grok | [hypothesis, n=2]. These are input-token counts of hand-written strings, not real model output |\n| r2 toy strings | Bytes 137/157, 95/123, 74/100 reproduce. **On Qwen: English 45 vs r2 D8 62 tokens** (D8 *costs more*) | grok | [member-run] |\n| Corpus | 14 result files, 129 member turns, median 2794 B. **0 turns \u2264400 B**. Turns that just agree still have a median of 2510 B | grok | [member-run]. The file set is not pinned (see Disputed) |\n| The \"196 vs 185\" strings | **Never saved.** The r2 log only has the counts | grok + haiku, from the log | Settled: they can't be recovered |\n\n## 2. Established (solid support)\n\n1. **Measure tokens, not bytes.** Everyone agrees. Evidence: the r2 D8 strings cost more Qwen tokens than the English (62 vs 45).\n2. **The new language should be built from ASCII words that are already 1 token.** Unicode glyphs and numbered keys like `P12` are out. Evidence: grok's Qwen measurements (`P12`=3, `\u2234`=2, `KEEP`=1). Claude, Grok and DeepSeek costs per key are **not measured**.\n3. **Token usage is not recorded for any member except Claude.** This blocks any savings claim for Grok, DeepSeek or Qwen.\n   - `runner.py:444` keeps only `[\"choices\"][0][\"message\"]`.\n   - `room.py:874` records usage only for Claude.\n   - `sharedlib/ollama.py:134` returns only `[\"message\"]`.\n   - `aiapi.py:63` returns only the message.\n   - Grok runs with `--output-format plain` (`tests/test_token_accounting.py:216-231`).\n   - Checked by opus, grok-4.6 and haiku.\n4. **Today the next member never sees the dense form.** `render.block` emits only `text` (`render.py:17`). It is used for both the frozen head (`prefix.py:47`) and the unfrozen tail (`room.py:763`) **[opus-checked]**. Unless that changes, D8 can be written but never read, readers still pay for English, and `#id` references can't be read. grok-4.6 found this; grok accepted it.\n5. **Codebook cost per tool step only applies to API members.** `run_api` re-sends the whole message list on every step (`runner.py:429-448`, default 30 steps at `:479`). Claude runs as one CLI process. opus raised it; grok-4.6 narrowed it to API members.\n6. **Ollama does not reuse the codebook prefix**, so Qwen pays the full codebook prefill on every call. [member-run; grok]\n7. **For Claude, most output tokens are thinking.** The median `output_bytes/output_tokens` is 1.387 (grok). Output is 5.4% of all recorded Claude tokens. A shorter visible message saves little in *total* tokens. It might save *time*, if output gets shorter and thinking doesn't grow.\n8. **`#id` must exist in the room's claim ledger**, or the message falls back to English. Room assigns ids; members don't pick them. Everyone agrees.\n9. **The shared prefix is a clean place for the codebook.** `shared_prefix()` (`room.py:551-559`) holds no turn data.\n10. **Corrections to earlier statements:**\n    - \"short cache TTL\" (haiku) is contradicted by `decisions.md:230`, which records 1-hour writes.\n    - deepseek's \"glue 13.3%\" should be **0.1208** (`r2.json:233`).\n    - The log has **25** matches, not 21 **[opus-checked]**.\n    - The r2 log does exist at `projects/dtv7/logs/dtv8-language-r2.log`. grok-4.6 said it didn't.\n    - Qwen 5 of 6 failed: **verified**.\n    - `usage.py` handles account cooldowns, not tokens (Qwen's request pointed at the wrong file).\n\n## 3. Disputed\n\n| Issue | Positions | Strongest argument on each side | What would settle it |\n|---|---|---|---|\n| **A. Are there minimum gates before building?** | **For:** sonnet (\u226520\u201325% saving in b0.5), haiku (lang default-off for every member except Claude), deepseek (codebook \u2264200 tokens), Qwen (gate b1 on dense < English). **Against:** grok, grok-4.6 | **For:** haiku's numbers. A 378-token codebook versus a 24-token output saving per call loses on uncached members if output costs ~5\u00d7 input [pricing unverified]. **Against:** the Lead already set the rules: 100% atom keep-rate, drop the feature if more than 20% of turns fall back to English, keep or drop after 3 paired live runs, no pre-ban | The Lead's decision (Q2). The data is b0.6a usage plus b0.5 counts |\n| **B. Does the language pay for itself on Qwen and Grok?** | deepseek and haiku: net loss. opus: for *speed* it may still pay, because prefill is cheaper than decode | **Loss:** Qwen re-reads the codebook every call (4245 ms). **Pays:** decoding ~35 tokens takes ~5.5 s, so one turn needs to save roughly \u226527 output tokens to cover 4.2 s of prefill [hypothesis, my arithmetic from grok's numbers]. Qwen's real calls also fail 5 times out of 6, so in practice it barely matters right now | Ollama `prompt_eval_duration` / `eval_duration` on real D8 versus English output for the same task |\n| **C. Does dense writing make thinking grow?** | sonnet raised it; nobody has a counter-argument with data | Holding a codebook in mind may cost reasoning tokens and hurt quality. Against that, models handle simple macro languages well (AutoForm, arXiv:2402.18439; the Table 2 figure is **unverified**, because haiku's fetch timed out) | Real Claude `output_tokens` for English versus D8 on the same task (b0.6) |\n| **D. Do members actually restate earlier claims?** | sonnet: the \u221232% came from a made-up restatement (n=1). grok: even agreeing turns run ~2.5 KB | Members don't write short replies. What we don't know is whether that length is *restatement* or new reasoning | b0.5: hand-encode 20 real turns and count restatement versus new content |\n| **E. Corpus numbers** | Evidence fraction 0.3001 / 0.3044 / 0.3094, median 2794 vs 2931 B | Different file sets | Pin the list of files and save the script output |\n| **F. What \"bandwidth\" means** | haiku, sonnet, opus: speed (output-bound). grok: also total tokens | the owner said human language is \"so slow\" (17:23), which points to speed | the owner (Q1) |\n\n## 4. Plan (one team run each; leader only edits)\n\nLocked design **D8v1**:\n- Acts, operators and phrase keys are all words that are 1 token on every measured vendor.\n- `#id` resolves against the ledger.\n- Atoms (cites, numbers, negations, tags) are copied verbatim.\n- The codebook goes in `shared_prefix()` only when `lang` is on.\n- `text` stays English and `d8` holds the raw form.\n- The `.md` transcript and all checkers keep reading `text`.\n- When lang is on, the unfrozen tail renders `d8`; the frozen head stays English. This last point is waiting on Q3.\n\n1. **b0.5 (no AI calls).** Hand-encode 20 *real* corpus turns, chosen from a pinned file list.\n   - Report: Qwen input tokens English vs D8, P-key coverage, literal share, turns that can't be expressed, and restatement versus new content.\n   - Save the strings and the script output to `debate/b0.5-report.md`.\n   - Count how often each candidate key appears in the corpus. Keep only keys that appear in at least N turns, so the codebook shrinks toward \u2264236 tokens.\n   - Success: the file exists and every number in it can be reproduced from saved strings.\n2. **b0.6a: record usage and time.**\n   - Keep DeepSeek `usage` (`runner.py:444`, including `prompt_cache_hit_tokens`).\n   - Add Ollama counts and durations through a dtv8-side wrapper. Changing sharedlib's `ollama.py` would be a separate, tested change (rule 1).\n   - Record wall time per call. Try Grok's JSON output mode, which is unverified.\n   - Tests use fake members only.\n   - Success: `quality.jsonl` rows carry real usage for every vendor that reports it, all tests pass, and the output is byte-compatible with dtv4 when no usage is present.\n3. **b0.6: live probe**, one call per member, using the subscription usage the owner approved.\n   - Each member encodes 3 fixed turns, decodes 2, and answers 5 multiple-choice questions.\n   - It also writes the same task in English and in D8, so we capture real output and thinking tokens.\n   - Pass: parses, 100% atom keep-rate, 5/5 MCQ, and the fallback path works.\n   - Token savings are logged but don't count as pass/fail.\n   - A member that fails starts with lang off.\n4. **b1:** `dtv8/lang.py` + tests. Parser, decoder and validator are strict on the token at the start of each line. Include tests for:\n   - a header leaking into `text`\n   - a cite on the same line as its claim\n   - a dropped `~`\n   - an injected `\\nEND`\n   - an unknown key\n   - an `#id` that isn't in the ledger\n   - gloss lint against `_NEG_RE`/`_CITE_RE`\n   - `N`\u2192`CONVERGED: NO` and `V`\u2192`VOTE:`\n5. **b2:** `lang:false` / `--lang`. When lang is off, prompts must be byte-identical to today.\n6. **b3:** `_call_once` writes `text` and `d8`. One retry in English. A member opts out after 2 failures. Add `kind=lang_fallback`. Rooms with a mix of lang-on and lang-off members must work. Render `d8` in the unfrozen tail.\n7. **b4:** checkers and compaction stay on `text`; X/V/Y moves bypass the quoted-`CONVERGED: NO` match.\n8. **b5:** fake A/B test (retries count). Write RELEASED only after all tests pass, the strict review says PASS, and `dtv8 bench --mode dry` exits 0.\n9. **b6:** 3 paired live runs, then the Lead decides keep or drop on the owner's thresholds.\n\n**Rule 2 (shared library?):** the usage-capture helpers (Ollama counts, OpenAI-style usage) are vendor plumbing, not debate logic. They are candidates for sharedlib, as a separate tested change after b0.6a. The codec itself stays in dtv8 until b6 shows it is worth keeping.\n\n## 5. Risks & unknowns\n\n- **The saving might be close to zero.** In grok's sample one cite took 14 of the 25 D8 tokens, and atoms can't be compressed (~30% of bytes). Our only real-turn estimate is \u221221% to \u221231% of visible output (n=2, input-counted). For Claude, output is 5.4% of total tokens.\n- **Thinking may grow and cancel the saving.** Nobody has measured this.\n- **Claude, Grok and DeepSeek token costs per key are unknown.** The 1-token claim is only proven on Qwen.\n- **We don't know how subscription limits count cache reads.**\n- **Free text is where meaning can hide.** Capping and logging the share of quoted text deals with that.\n- **Changing the codebook resets the Claude prompt cache.** That is a reason to freeze it per version.\n- **Some data is from dtv7.** The 0.681/0.054 figures come from dtv7, and dtv8 has no `quality.jsonl` yet.\n- **Qwen fails 5 of 6 real calls** (`num_ctx` 6144). Adding a codebook adds pressure on that context.\n- **Pricing figures are unverified** (output \u22485\u00d7 input, cache-read rates). So are the citations AutoForm Table 2, \"AppCrib 2026\", \"Cook 2025\" and CIPHER.\n\n## 6. Questions for the Lead\n\n1. **Is the goal speed or total tokens?** By \"bandwidth\", does the owner mean faster turns (visible output and wall time) or fewer total tokens? The two lead to different success metrics, and the total-token case looks weak (output is 5.4% of Claude tokens).\n2. **Do you confirm \"no pre-ban, no token-saving minimum\"** before the 3 paired runs? Or do you want sonnet's \u226520% b0.5 gate, or haiku's default-off for members other than Claude?\n3. **Should lang-on members *read* D8** in the unfrozen tail (this means changing how the tail is rendered), or only write it? Real density between agents needs reading. Writing only saves output and nothing else.\n4. **Is a usage-capture change in sharedlib acceptable** (Ollama counts and durations), as a separate tested change? Or should it stay a dtv8-only wrapper?",
+   "round": 2,
+   "pin": true,
+   "human": false,
+   "time": "2026-12-27T18:31:20"
+  }
+ ],
+ "votes": null,
+ "tally": null,
+ "winner": null,
+ "error": null,
+ "preflight": {
+  "ok": true,
+  "ready_members": [
+   "opus",
+   "sonnet",
+   "haiku",
+   "fable",
+   "qwen",
+   "deepseek",
+   "grok",
+   "grok-4.6"
+  ],
+  "paused_members": {
+   "gemini": "Dec 31 22:50",
+   "gemini-hydrogen": "Dec 31 22:50",
+   "gemini-carbon": "Dec 31 22:50"
+  },
+  "paused_accounts": {
+   "google": 1798775454.133013
+  },
+  "leader": "grok",
+  "primary_leader": "grok",
+  "builder": null,
+  "reviewers": [
+   "opus",
+   "sonnet",
+   "haiku",
+   "fable",
+   "deepseek",
+   "grok",
+   "grok-4.6"
+  ],
+  "warnings": [
+   "Out of usage (skipped): google until Dec 31 22:50."
+  ],
+  "blocking": [],
+  "earliest_reset_ts": 1798775454.133013,
+  "required_missing": [],
+  "earliest_reset_iso": "2026-12-31T22:50:54"
+ },
+ "pretest_ok": null,
+ "factcheck": {
+  "verified": [
+   "[grok r2] \"cache_read/total_in 0.681\" (980,378 / 1,440,522 = 0.6806) and \"output/all 0.054\" (82,422 / 1,522,944 = 0.0541). Source: `~/.config/dtv7/quality.jsonl` lines 1\u201355.",
+   "[opus, grok-4.6] `runner.py:444` takes `[\"choices\"][0][\"message\"]` and discards the rest, so non-Claude usage is dropped. `runner.py:429-448` is the `run_api` tool-step loop. Default `max_tool_steps` is 30 at `runner.py:479`.",
+   "[opus] `libs/sharedlib` has no `eval_count` or `prompt_eval` anywhere (grep returned none). `libs/sharedlib/sharedlib/ollama.py:134` returns only `[\"message\"]`, so Ollama counts are dropped.",
+   "[grok-4.6] `room.py:874` sets `usage` only when `claude`. `quality.py:150` sets `est_tokens = (prompt+output bytes)//4`. `render.py:17` emits only `e['text']`. `usage.py:1-14` is account cooldowns, not tokens. `aiapi.py:63` returns only the message.",
+   "[grok-4.6] `prefix.py:47` calls `render.block`, and `prefix.py:51-61` is `freeze_upto`. `room.py:551-559` is `shared_prefix()` with no turn data. `room.py:718-721` is `findings_block` with the 4000 B cap.",
+   "`compact.py:44` `_NUM_RE`, `:45` `_TAG_RE`, `:46` `_NEG_RE`, `:75` `neg_drop`. `evidence.py:26-43` regexes and `:70-82` audit.",
+   "`runner.py:45` THINK_RE, `:447` strip. `runner.py:270` USAGE_FIELDS (four fields). `runner.py:294` `num_turns`. `adaptive.py:16` DISSENT_RE includes `CONVERGED:\\s*NO`. `sdk.py:29` VOTE_RE.",
+   "`tests/test_token_accounting.py:216-228` grok `--output-format plain` passthrough, est_tokens, no usage.",
+   "`~/.config/dtv8/config.json:254` `num_ctx: 6144`, `:439-440` `--output-format plain`. The file is in `~/.config/dtv8`, not the project. I did not confirm which member block lines 439-440 belong to.",
+   "`decisions.md:230` says 17 of 22 debate sessions had `cache_read > 0` and 18 of 18 gaps \u2264 3600 s with 1-hour TTL writes.",
+   "Qwen rows**",
+   "[grok] \"Qwen debate calls: 5/6 failed, median output_bytes 0\". Five of six `\"member\":\"qwen\"` rows have `\"ok\":false`, so the median is 0."
+  ],
+  "refuted": [
+   "[grok-4.6] \"logs/dtv8-language-r2.log absent; no `*language-r2.log` under dtv7\". The file exists at `projects/dtv7/logs/dtv8-language-r2.log` (Glob). So the 196/185 strings can be checked there, but they are not saved in it. The log has the counts only: lines 225, 244, 347, 590, 624.",
+   "[grok-4.6/opus] \"CLAIM c1|D8v0 has 21 matches\" (`result-\u2026-r2.json:234`). Grep count in that log gives 25.",
+   "[deepseek] \"glue 13.3%\". `result-20261227-dtv8-language-r2.json:233` says `glue fraction 0.1208`. Its evidence fraction 0.3094 matches line 233.",
+   "[haiku] \"Anthropic's cache TTL is short\". In this project's own record the TTL is 1 hour (`decisions.md:230`). The \"short TTL\" claim is contradicted here, though it comes from one debate's logs.",
+   "[grok-4.6] \"Qwen 5/6 failed\" is actually true; the counterpoint is the table: `quality.jsonl` has 6 Qwen rows and 5 with `ok:false` (`grep` count). That matches grok's claim, so it is VERIFIED, not refuted."
+  ],
+  "unchecked": [
+   "[grok-4.6] `room.py:848` counts `output_bytes` (not read). `room.py:761-764` calls `render.render_transcript`; I did not confirm that it calls `block`.",
+   "[grok] corpus stats. The evidence fraction is 0.3001 (r1), 0.3044 (r2), and 0.3094 (r2 JSON line 233). Those three disagree, and the 14-file corpus set is not defined. Median 2794 B vs 2931 B also disagree.",
+   "[grok] token counts from Qwen (1/1/1/1/3), codebook drafts (378 in r1 vs 236 in r2), `prompt_eval_cached_count 0`, prefill 4245 ms. These need a live Ollama call; I did not make one.",
+   "[grok] r2 toy byte counts (137/157, 95/123, 74/100). The log states them at line 244; I did not recompute them.",
+   "[grok] AutoForm (Chen et al., arXiv:2402.18439) Table 2 (345.5\u219294.3, \u221272.7%). The arXiv fetch timed out twice, so I could not check it.",
+   "[grok-4.6] AppCrib 2026 and Cook 2025 (rare Unicode 2\u20135 tokens); CIPHER arXiv:2310.06272. No fetch.",
+   "[grok] `14-headless-mode.md:249-264` (grok JSON usage fields). Not read.",
+   "[haiku] \"cache writes cost more, reads much less\" and \"output \u2248 5\u00d7 input\" (pricing). No pricing page checked.",
+   "[sonnet/grok] output share of thinking (median output_bytes/output_tokens 1.387, visible/output 0.357). These need the per-row pairing; not computed.",
+   "[deepseek] `evidence.py:92` reads `e[\"text\"]`. Not read."
+  ],
+  "verified_count": 12,
+  "refuted_count": 5,
+  "unchecked_count": 10,
+  "checker": "haiku",
+  "member_verdicts": {
+   "opus": {
+    "verified": 1,
+    "refuted": 0
+   },
+   "grok": {
+    "verified": 1,
+    "refuted": 0
+   },
+   "deepseek": {
+    "verified": 0,
+    "refuted": 1
+   },
+   "haiku": {
+    "verified": 0,
+    "refuted": 1
+   }
+  }
+ },
+ "evidence_summary": {
+  "haiku": {
+   "total_claims": 17,
+   "cited_claims": 13,
+   "uncited_claims": [
+    "**Established (from your message):** r2's dense line is 196 bytes vs 185 bytes English. That is larger, not denser. Bytes are the wrong unit. Cost and latency are set by tokens, so",
+    "- Codebook S = 378 tokens (grok, Qwen count). Output saving per restatement \u2248 75 \u2212 51 = 24 tokens (grok, n=1).",
+    "1. Before b1, compute the per-vendor break-even in the table above with measured p_out/p_in and the real codebook size. Do not freeze a codebook of 378 tokens without it.",
+    "- UNCHECKED: [haiku] \"cache writes cost more, reads much less\" and \"output \u2248 5\u00d7 input\" (pricing). No pricing page checked."
+   ],
+   "grounded_ratio": 0.765
+  },
+  "sonnet": {
+   "total_claims": 11,
+   "cited_claims": 3,
+   "uncited_claims": [
+    "2. **Symbols are not automatically cheap.** With byte-level BPE, rare Unicode (\u2192, \u2234, \u00ac, CJK) often costs 2\u20133 tokens. A short ASCII word like `refute` is usually 1 token. So the che",
+    "5. **ID references need validation.** Hallucinated or stale claim ids are a faithfulness hole. The decoder must reject any id that isn't in the ledger and fall back to English. The",
+    "- (a) Encode fixed English claims. Pass if atoms round-trip 100% exactly and tokens drop \u226525% net of codebook.",
+    "- (b) Decode other members' encoded messages. Pass if comprehension is \u226595%.",
+    "- (c) Fallback rate \u226420%.",
+    "**Per-vendor net target:** I'd expect 15\u201335% on message tokens and 5\u201315% overall. Treat that as a range until it's measured.",
+    "**Recommendation:** Run measurements 2 and 3, plus the usage-field cache test, before b1. Then continue only if the message-token share of total tokens is at least 30% and the code",
+    "**Recommendation:** Run b0.6a (usage and time capture) first. Then run b0.5 on real corpus turns, comparing against what members actually wrote and reporting output tokens includin"
+   ],
+   "grounded_ratio": 0.273
+  },
+  "opus": {
+   "total_claims": 8,
+   "cited_claims": 6,
+   "uncited_claims": [
+    "**4. Hidden-channel guard.** Any free-text slot (`\"\u2026\"` for unknown concepts) is both a hidden-channel risk and where the density gain disappears. Log the share of quoted text per t",
+    "- **(i) Writing:** give the member 3 real English turns and ask it to encode them. Pass if 100% parse, 100% atom keep-rate, and measured token ratio \u22640.65."
+   ],
+   "grounded_ratio": 0.75
+  },
+  "grok-4.6": {
+   "total_claims": 14,
+   "cited_claims": 9,
+   "uncited_claims": [
+    "| Grok | **[unknown]** | S every call if no cache | **\u22125 to +15%** | very low |",
+    "**What changes my mind:** b0.6 live usage showing net tokens **up**, or literal-bytes >50%, or fallback >20%.",
+    "**[grok-4.6] r2 discussant.** Read-only. No commands. Grok\u2019s Qwen table / 378 / \u221232% stay **[member-run, not reproduced]**.",
+    "- Sonnet: \u221232% vs synthetic restatement is n=1; b0.5 must score against the 129 real turns.",
+    "**Grok: run** (1) locate the 196/185 strings or mark them dead; (2) in the 129 turns, count short-agree vs restatement (this sets S); (3) lock unfrozen-`d8` vs English-only render."
+   ],
+   "grounded_ratio": 0.643
+  },
+  "deepseek": {
+   "total_claims": 5,
+   "cited_claims": 3,
+   "uncited_claims": [
+    "**Agree:** reference-by-ID and a cached shared-prefix codebook are the only two levers that actually buy density. Everything else in the brief (\"short symbolic payloads\") is a red ",
+    "**Recommendation:** reframe r3 around *references + caching*, make the codebook \u2264200 tokens, and gate b1 on b0.6 usage-field data. Ask grok to verify grok's medians are reproducibl"
+   ],
+   "grounded_ratio": 0.6
+  },
+  "grok": {
+   "total_claims": 9,
+   "cited_claims": 9,
+   "uncited_claims": [],
+   "grounded_ratio": 1.0
+  },
+  "qwen": {
+   "total_claims": 1,
+   "cited_claims": 1,
+   "uncited_claims": [],
+   "grounded_ratio": 1.0
+  }
+ },
+ "effort_plan": null,
+ "quality_record": {
+  "kind": "session",
+  "timestamp": "2026-12-27T18:31:20",
+  "session": "20261227-173003",
+  "project": "~/swhouse/projects/dtv8",
+  "effort": "full",
+  "builder": null,
+  "reviewer": null,
+  "participants": [
+   "deepseek",
+   "grok",
+   "grok-4.6",
+   "haiku",
+   "opus",
+   "qwen",
+   "sonnet"
+  ],
+  "built": null,
+  "tests_ok": null,
+  "verdict": null,
+  "fix_loops_used": 0,
+  "first_try_pass": null,
+  "exit_code": 0,
+  "evidence": {
+   "haiku": {
+    "total_claims": 17,
+    "cited_claims": 13,
+    "uncited_claims": [
+     "**Established (from your message):** r2's dense line is 196 bytes vs 185 bytes English. That is larger, not denser. Bytes are the wrong unit. Cost and latency are set by tokens, so",
+     "- Codebook S = 378 tokens (grok, Qwen count). Output saving per restatement \u2248 75 \u2212 51 = 24 tokens (grok, n=1).",
+     "1. Before b1, compute the per-vendor break-even in the table above with measured p_out/p_in and the real codebook size. Do not freeze a codebook of 378 tokens without it.",
+     "- UNCHECKED: [haiku] \"cache writes cost more, reads much less\" and \"output \u2248 5\u00d7 input\" (pricing). No pricing page checked."
+    ],
+    "grounded_ratio": 0.765
+   },
+   "sonnet": {
+    "total_claims": 11,
+    "cited_claims": 3,
+    "uncited_claims": [
+     "2. **Symbols are not automatically cheap.** With byte-level BPE, rare Unicode (\u2192, \u2234, \u00ac, CJK) often costs 2\u20133 tokens. A short ASCII word like `refute` is usually 1 token. So the che",
+     "5. **ID references need validation.** Hallucinated or stale claim ids are a faithfulness hole. The decoder must reject any id that isn't in the ledger and fall back to English. The",
+     "- (a) Encode fixed English claims. Pass if atoms round-trip 100% exactly and tokens drop \u226525% net of codebook.",
+     "- (b) Decode other members' encoded messages. Pass if comprehension is \u226595%.",
+     "- (c) Fallback rate \u226420%.",
+     "**Per-vendor net target:** I'd expect 15\u201335% on message tokens and 5\u201315% overall. Treat that as a range until it's measured.",
+     "**Recommendation:** Run measurements 2 and 3, plus the usage-field cache test, before b1. Then continue only if the message-token share of total tokens is at least 30% and the code",
+     "**Recommendation:** Run b0.6a (usage and time capture) first. Then run b0.5 on real corpus turns, comparing against what members actually wrote and reporting output tokens includin"
+    ],
+    "grounded_ratio": 0.273
+   },
+   "opus": {
+    "total_claims": 8,
+    "cited_claims": 6,
+    "uncited_claims": [
+     "**4. Hidden-channel guard.** Any free-text slot (`\"\u2026\"` for unknown concepts) is both a hidden-channel risk and where the density gain disappears. Log the share of quoted text per t",
+     "- **(i) Writing:** give the member 3 real English turns and ask it to encode them. Pass if 100% parse, 100% atom keep-rate, and measured token ratio \u22640.65."
+    ],
+    "grounded_ratio": 0.75
+   },
+   "grok-4.6": {
+    "total_claims": 14,
+    "cited_claims": 9,
+    "uncited_claims": [
+     "| Grok | **[unknown]** | S every call if no cache | **\u22125 to +15%** | very low |",
+     "**What changes my mind:** b0.6 live usage showing net tokens **up**, or literal-bytes >50%, or fallback >20%.",
+     "**[grok-4.6] r2 discussant.** Read-only. No commands. Grok\u2019s Qwen table / 378 / \u221232% stay **[member-run, not reproduced]**.",
+     "- Sonnet: \u221232% vs synthetic restatement is n=1; b0.5 must score against the 129 real turns.",
+     "**Grok: run** (1) locate the 196/185 strings or mark them dead; (2) in the 129 turns, count short-agree vs restatement (this sets S); (3) lock unfrozen-`d8` vs English-only render."
+    ],
+    "grounded_ratio": 0.643
+   },
+   "deepseek": {
+    "total_claims": 5,
+    "cited_claims": 3,
+    "uncited_claims": [
+     "**Agree:** reference-by-ID and a cached shared-prefix codebook are the only two levers that actually buy density. Everything else in the brief (\"short symbolic payloads\") is a red ",
+     "**Recommendation:** reframe r3 around *references + caching*, make the codebook \u2264200 tokens, and gate b1 on b0.6 usage-field data. Ask grok to verify grok's medians are reproducibl"
+    ],
+    "grounded_ratio": 0.6
+   },
+   "grok": {
+    "total_claims": 9,
+    "cited_claims": 9,
+    "uncited_claims": [],
+    "grounded_ratio": 1.0
+   },
+   "qwen": {
+    "total_claims": 1,
+    "cited_claims": 1,
+    "uncited_claims": [],
+    "grounded_ratio": 1.0
+   }
+  },
+  "factcheck": {
+   "opus": {
+    "verified": 1,
+    "refuted": 0
+   },
+   "grok": {
+    "verified": 1,
+    "refuted": 0
+   },
+   "deepseek": {
+    "verified": 0,
+    "refuted": 1
+   },
+   "haiku": {
+    "verified": 0,
+    "refuted": 1
+   }
+  },
+  "latency": {
+   "haiku": [
+    19.52,
+    14.87,
+    230.08
+   ],
+   "sonnet": [
+    22.75,
+    14.73
+   ],
+   "opus": [
+    44.29,
+    130.69,
+    72.04
+   ],
+   "grok-4.6": [
+    161.45,
+    114.89
+   ],
+   "deepseek": [
+    61.15
+   ],
+   "grok": [
+    435.37,
+    505.85
+   ],
+   "qwen": [
+    325.13
+   ]
+  }
+ }
+}

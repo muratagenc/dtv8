@@ -1,0 +1,417 @@
+{
+ "ok": true,
+ "exit_code": 0,
+ "transcript_path": "~/.config/dtv7/sessions/20261227-162230.md",
+ "state_path": "~/.config/dtv7/sessions/20261227-162230.state.json",
+ "consensus": "# dtv8-language synthesis (design only; no files changed)\n\n**My own checks while writing this** (Read/Grep, read-only):\n- `dtv7/compact.py:44`: `_NUM_RE = (?<![\\w.])\\d+\u2026`\n- `compact.py:57-61`: `_tokens` combines cites, claim-numbers, numbers and tags. It does **not** include `_NEG_RE`, which is used only at `:75`, `:80`.\n- `compact.py:92`: `_key` hashes `entry[\"text\"]`.\n- `adaptive.py:16-17`: `DISSENT_RE` / `CONVERGED_RE` need the colon. `DISSENT_RE` is `(?im)`, so a lowercase \"dissent\" also matches.\n- `adaptive.py:32,55` read `e[\"text\"]`.\n- `api.py:28` (second CONVERGED regex), read at `api.py:278`.\n- `sdk.py:29` `VOTE_RE`.\n- `prefix.py:3-5`: A1 says everything before the identity block is byte-identical for every member.\n\n## 1. Done so far\n\n- **Code or config built:** nothing (design-only step). The only uncommitted file is `debate/dtv8-language-brief.md`.\n- **Computed by [grok]** (commands described in grok's round-2 turn; output not re-run by anyone else):\n  - `_tokens(\"D8/0\\nCLAIM c1 | x\\nEND\") == {'0'}`\n  - `_tokens(\"D8v0\\nCLAIM c1 | x\\nEND\") == set()`\n  - `_tokens(\"CLAIM c1 | x\") == set()`\n  - Replay of the 77 past `kind=msg` turns: `CONVERGED_RE` 0 hits, `VOTE_RE` 0, near-misses (`CONVERGED YES` without colon, `I dissent`) 0. `DISSENT_RE` hit 2 of 77, and both were false positives: a quoted `` `CONVERGED: NO` `` and a lowercase \"dissent\".\n  - `metrics.reply_bytes` counted grok-4.6's round-1 turn as about 898 bytes (895 in round 1) because of `###` lines (`metrics.py:27`). The state text is 5482 bytes.\n  - Round 1, sample frames vs English: 148/153, 115/109 and 106/101 bytes. The language form is not reliably shorter.\n  - Median member turn about 2931 bytes; about 30.9% of bytes are evidence tokens; about 13.3% are glue words.\n  - Spec sketch about 1079 bytes.\n- **Checked by [haiku]** (Grep and regex reading, no shell): the 77-turn count; 0 `DISSENT` and 0 `VOTE:` in the result files; the `D8/0` leak; `c1` does not leak; `_NEG_RE` is missing from `_tokens`.\n- **Literature fetched by [grok]:**\n  - CIPHER: Pham et al., ICLR 2024, arXiv:2310.06272. Uses an embedding channel, so it is ruled out by constraint 1.\n  - S\u00b2-MAD: Zeng et al., NAACL 2025, arXiv:2502.04790. About skipping redundant speakers, not a language.\n  - AutoForm: Chen et al., arXiv:2402.18439. Up to 72.7% fewer tokens on QA, not on turns like ours.\n  - CRISP: Wang et al., 2026. Token saving given as 43% in one source and 79% in another, no arXiv id, so **[unverified]**.\n\n## 2. Established\n\n| Claim | Support | Checked by |\n|---|---|---|\n| Option (a): a fixed, hand-designed, versioned grammar. Reject (b) team-invented and (c) per-run evolution (no deterministic decoder, so a hidden-channel risk). | Design argument, unanimous | all |\n| Payloads stay plain English. Cites, numbers, tags and negations are copied verbatim. Plain-code decoder; no LLM translator. | Unanimous; opus dropped his closed-glossary idea in round 2 | all |\n| `entry[\"text\"]` must stay **English**. Raw goes in a new `entry[\"d8\"]`. | Readers of `text`: `adaptive.py:32,55`, `api.py:278,583,593`, `sdk.py:155,234`, `evidence.py:92`, `compact.py:92,116,119`. A raw `CONVERGED no` would slip past `adaptive.py:16`. | opus found it; deepseek and grok-4.6 listed the readers; grok accepted. Opus's \"19 hits\" overcounted (deepseek). |\n| A header `D8/0` breaks a 100% keep-rate. `D8v0` does not. | `compact.py:44` plus grok's run | opus, deepseek, haiku, grok |\n| The keep-rate must compare **payload spans only**, and must count `_NEG_RE` separately. | Template words and the header pollute full-text comparison; `_tokens` lacks `_NEG_RE` (`compact.py:57-61`) | sonnet, deepseek, grok-4.6, haiku |\n| The frozen history stays English, so D8 can only appear in the unfrozen tail. | `prefix.py:3-5`; frozen chunks are rendered from `e['text']` (`prefix.py:47`) | grok-4.6; confirmed by my read |\n| Measure on the API side (`.state.json` stats / `kind=call`), not with `metrics.reply_bytes`. | `metrics.py:27` heading bug, shown by grok's 898 vs 5482 | deepseek, grok |\n| Saving tokens is **not** the main purpose. | Sample bytes; sonnet's bound below | opus, grok, sonnet, deepseek (grok-4.6 had argued it was primary in round 1) |\n| Today's regexes do not miss verdicts in this corpus. | Replay result: 0 misses | grok (run), haiku (Grep) |\n\n**Arithmetic bound (sonnet), resting on grok's numbers that nobody else re-ran:** at most about 13% glue \u00d7 2931 bytes \u2248 380 bytes saved per turn, against a spec of about 1079 bytes in every prompt for vendors without a prompt cache. For grok, deepseek and qwen the language most likely **costs** tokens. **[hypothesis until live counts]**\n\n## 3. Disputed\n\n1. **Should b1 be built at all, and what gates it?**\n   - **Build anyway** (grok): the owner asked for a language, not a regex repair, so a 0% miss rate does not cancel the request.\n   - **Gate it** (haiku: 5% parse-failure rate; grok-4.6: near-miss rate; sonnet: a replay that measures bytes; deepseek: build only if real parse failures exist): with no token win and no parse failures, the feature fixes nothing measurable.\n   - **Steelman, build side:** structured frames could make future votes and early stop more robust, and the owner's request is a goal in itself.\n   - **Steelman, gate side:** the measured baseline is 0 misses in 0 real verdicts, so any gain cannot be measured on this corpus.\n   - **What settles it:** only the Lead's intent (question A below). No measurement can.\n2. **Where raw D8 is shown.**\n   - Visible fenced `d8` block in the `.md` (opus and grok, round 1): the owner sees exactly what was sent, which is the strongest guard against a hidden channel.\n   - `.state.json` only (grok-4.6, grok round 2): keeps the `.md` format and byte metrics clean.\n   - Lead question B.\n3. **Weak models.** deepseek wants them off by default (qwen, haiku, gemma). grok and grok-4.6 say not to pre-ban them, because the failure rate is **[hypothesis]**. A fake test cannot settle this; per-member fallback rates from b6 would.\n4. **Drop thresholds.** Proposed values: net saving under 10% / 15% / 0%; fallback above 5% / 20% / 30% (deepseek, sonnet/haiku, opus/grok, grok-4.6). These are judgment calls, not facts. Everyone agrees on a 100% keep-rate.\n5. **Rule 2 (sharedlib).**\n   - Opus, sonnet and haiku: yes eventually, after a measured win.\n   - deepseek, grok-4.6 and grok: only when a second project needs it.\n   - Both camps agree it stays in dtv8 now, so the only open point is the trigger for moving it.\n\n## 4. Plan (each step is one team run; dtv7 untouched)\n\n0. **b0.** Copy released dtv7 to `~/swhouse/projects/dtv8`. Create its own `~/.config/dtv8`, seeded read-only (the brief says from dtv4; grok proposed from dtv7, so confirm which). No key copy, `lang` off. Success: `python3 -m unittest discover -s tests` passes in dtv8, and `dtv8 bench --mode dry` exits 0.\n1. **b0.5, replay gate, no AI calls.** Encode the 77 past turns into D8 by script. Report bytes and estimated tokens per turn, including spec cost per vendor. Report the near-miss count. Output a report in `debate/`. Success: numbers backed by commands, so the Lead can decide on b1 with data.\n2. **b1.** `dtv8/lang.py`: parse, validate, decode, and a keep-rate check on payload spans plus a `_NEG_RE` count. Header `D8v0`, one frame per line, no newlines inside payloads.\n   - `tests/test_lang.py` must cover: header leak; `c1` does not leak; payload containing `\\nEND` (injection); dropped `not` gets rejected; `CONVERGED no` decodes so that `adaptive.py:16` matches; `VOTE` decodes to `VOTE:` (`sdk.py:29`); the template does not add `_NEG_RE` or `DISSENT` words.\n3. **b2.** `lang: false` config key and `--lang` flag. Spec goes into the shared prefix only when `lang` is on. Test: with `lang` off, prompts are byte-identical to dtv7.\n4. **b3.** `_call_once` gate: `text` = English, `d8` = raw, one English retry, opt-out after 2 fallbacks, `quality.jsonl` `kind=lang_fallback`. Mixed-room fake test: prompt assembly uses `d8`, else `text`.\n5. **b4.** Checkers on `text`. Compaction stays on, since `text` is English. A test shows dissent, early stop and fact-check work unchanged.\n6. **b5.** Fake A/B fixtures. Fallback retries count as cost. RELEASED only after tests pass, the strict review says PASS, and the dry bench exits 0.\n7. **b6.** Live A/B, 3 paired runs. The Lead decides keep or drop. Rule 2 is revisited only if kept.\n\n## 5. Risks and unknowns\n\n- Whether members can produce valid D8 from the spec alone: unknown for every vendor.\n- Grok's medians (2931 bytes, 13% glue) and the 1079-byte spec were run by one member only, with no output posted in the debate, so they count as **[unverified]**.\n- Bytes/4 as a token proxy is a **[hypothesis]**. Only Claude's usage fields are real counts.\n- **Faithfulness gap.** The decoder proves the frames parse and the evidence atoms survive. It cannot prove that the opcode matches what the member meant (for example AGREE vs OBJECT). The compactor has the same blind spot when negation counts are equal.\n- Because `DISSENT_RE` is case-insensitive (`adaptive.py:16`), a payload that merely mentions \"dissent\" marks the member as a dissenter. This happens today too; D8 does not fix it.\n- Under A1 only the unfrozen tail carries D8, so any token benefit shrinks over a long run.\n\n## 6. Questions for the Lead\n\nA. **What does \"invented language\" have to mean for you?** The team's design is English payloads in typed ASCII frames: closer to a protocol than a new language. It is auditable and safe, but on current evidence it saves no tokens and fixes no parse failures. Is that what you want? Or do you want something more language-like that saves no tokens but reads less like English, which raises the risk of a hidden channel? Your answer also decides whether b0.5 gates b1.\n\nB. **Where should raw D8 be shown:** a visible fenced block in each session `.md`, or only in `.state.json` plus a view command?\n\nC. **Drop thresholds:** pick the fallback ceiling (5% / 20% / 30%) and the minimum net token change (\u22650% or \u226510%) for b6.\n\n**Rule 2 answer for this step:** the codec stays in dtv8. Moving it to sharedlib is decided after b6.",
+ "verdict": null,
+ "built": null,
+ "tests_ok": null,
+ "fix_loops_used": 0,
+ "rounds_completed": 2,
+ "entries": [
+  {
+   "speaker": "system",
+   "kind": "system",
+   "text": "Project folder: ~/swhouse/projects/dtv7",
+   "round": 0,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:22:30"
+  },
+  {
+   "speaker": "Lead",
+   "kind": "msg",
+   "text": "# dtv8 design step 1 (dtv8-language): an invented agent language \u2014 DESIGN ONLY\n\n**Do not build, edit or create code or config files in this step.** Reply with design text only.\n\n## Owner request (the owner, 2026-12-27 16:21 and PhoneLink, confirmed)\n\"We are going to upgrade the team in a way that all agents use a special language between them to communicate,\nbut that language has to be invented.\" The language does not have to be English. the owner must still be able to read\neverything, so it needs an **English translation layer**.\n\nPer ~/grules.md \u00a71 this is a new feature, so it will be built as **dtv8 in its own folder** (copy of released dtv7).\ndtv7 stays untouched. This step only designs it; the brief lives in dtv7/debate because dtv8 does not exist yet.\nOrder after this: dtv8 -> tradebot5 (with the newest team) -> Excession.\n\n## Read first\n- `README.md` (how a debate works today), `decisions.md` (D-b1..D-b8), `debate/dtv7-design2-consensus.md`\n  (token saving item 1, local compactor item 2: the language should fit with or replace these).\n- `dtv7/room.py`, `dtv7/runner.py`, `dtv7/prefix.py`, `dtv7/compact.py`, `dtv7/evidence.py`, `dtv7/render.py`.\n\n## Hard constraints (non-negotiable)\n1. **No hidden channel.** Every message in the language must translate to English that the owner can read, and\n   the translation must be faithful. A message that cannot be parsed/translated is rejected and the member\n   re-answers in plain English (fallback), never silently passed on.\n2. **Evidence rules survive.** `file:line` cites, command output, numbers, negations and `[unverified]` /\n   `[hypothesis]` tags must stay exact through encode -> decode (same restore idea as compact.py's guard).\n3. **Drop-in compatibility.** Same CLI flags, exit codes, `--json` fields and `sessions/*.md` transcript format\n   (hub.py and metrics keep working). The language is off by default behind a flag/config key.\n4. **Works across all vendors without training:** opus, sonnet, haiku, fable (Claude via claude_cli), grok,\n   grok-4.6, deepseek, qwen (local), gemma standby, gemini (when back). Each learns it from a spec in the\n   prompt only. No pip installs, no new paid APIs, no fine-tuning.\n5. the owner, the human Lead, keeps writing and reading English. Consensus, plans and anything for the owner are English.\n6. Tests use fake members only (no AI calls).\n\n## Questions to design (answer each with a decision, the files it touches, and a fake-member test)\n1. **Purpose and measure.** What is it for: fewer tokens, sharper/less ambiguous claims, faster consensus, or\n   all three? How do we measure it against plain English (tokens per turn from design2 item 1a, consensus\n   quality, citation keep-rate, `dtv7 bench --mode dry` smoke)? What result would make us drop the idea?\n2. **Who invents it and how.** Options, at least: (a) a fixed, hand-designed codebook + grammar (e.g. typed\n   message frames: CLAIM / CITE / AGREE / OBJECT / PROPOSE / VOTE with short fields); (b) the team invents v0\n   itself in a dedicated session, then it is frozen and versioned; (c) it evolves per run (risky for constraint 1).\n   Pick one and explain. Include a short sample: one realistic member turn in the language + its English.\n3. **Grammar and vocabulary.** Tokenizer-friendly for all vendors (short ASCII tokens beat rare Unicode?\n   mark this [hypothesis] unless measured), strict enough that **plain code** can parse and validate it.\n4. **Translation layer.** Deterministic plain-code decoder (preferred, auditable) vs. an LLM translator\n   (local qwen under the Ollama turn lock?). How is translation checked (round-trip test, cites/numbers restore)?\n   Where does the English appear: transcript `.md`, `dtv status`, PhoneLink alerts?\n5. **Fallback and drift.** What happens when a member writes invalid or half-English text, or a weaker model\n   (haiku, qwen, gemma) cannot follow the spec? Per-member opt-out? Language version number in each message?\n6. **Interaction with existing parts:** stable prompt prefix / cache (spec in the cached prefix?), compactor,\n   evidence.py citation checks, fact-check, `sdk.vote`, early stop, quality.jsonl.\n7. **Rule 2:** should the encoder/decoder/validator live in `libs/sharedlib` (other bots could use it) or stay in\n   dtv8? Say yes/no and why.\n8. **Build steps.** A numbered b0..bN plan for dtv8 (first step: create the dtv8 folder from released dtv7, own\n   `~/.config/dtv8`, no change to dtv7), each step small enough for one team run.\n\n## Deliver\nA consensus document: decisions per question, a short language spec draft (v0) with 3 example messages and their\nEnglish, the dtv8 build steps, measured facts vs `[hypothesis]` clearly marked (cite papers only with arXiv ids\nyou are sure of, else tag `[unverified]`). Questions for the Lead only if truly undecidable.\n",
+   "round": 1,
+   "pin": false,
+   "human": true,
+   "time": "2026-12-27T16:22:30"
+  },
+  {
+   "speaker": "sonnet",
+   "kind": "msg",
+   "text": "**Critic's view (independent round; I haven't read the code this turn, so the points below are design-level and I mark them as such).**\n\n**1. The purpose is probably not \"fewer tokens\", and the measure must come first. [hypothesis]**\n- Agent turns are mostly reasoning prose and cites. A typed frame (CLAIM/CITE/AGREE\u2026) saves tokens only on the glue words.\n- A spec in every prompt costs tokens too. With the cached prefix (prefix.py) the spec is cheap on Claude, but it is not cheap on grok, deepseek or qwen if they have no prefix cache.\n- Decision rule I'd set: run the same brief in English and in the language for N\u226510 briefs. Compare total tokens per consensus (spec included), citation keep-rate, and Lead-rated quality. Drop the idea if tokens drop by less than about 15% or if keep-rate or quality falls at all. The 15% figure is my threshold, not a measured one.\n\n**2. The \"invented\" language is the real hazard: the English-translation guarantee can be gamed.**\n- Option (c), a language that evolves per run, violates constraint 1. Reject it.\n- Option (b) is also risky. A team-invented vocabulary freezes in whatever the models find easy, which may not be what a parser can validate.\n- Pick (a): a hand-designed typed-frame grammar. A small codebook can be frozen and versioned, and the team may propose additions through an evolve-style gated change.\n\n**3. Faithfulness is the unsolved edge.**\n- A deterministic decoder only guarantees that the frame parses. It does not guarantee that the free-text fields say what the member meant.\n- Rule: free-text fields stay in plain English. Only the structural fields (type, target, stance, confidence) are coded. That makes the language a protocol, not a cipher, and it closes the hidden-channel risk.\n- Evidence spans (`file:line`, numbers, `[unverified]`) are carried verbatim and checked by exact-substring match, reusing compact.py's guard.\n- Negation hazard: if a short stance code like `AG`/`DIS` is mistyped, the meaning flips. Use distinct, non-prefix codes. Make the validator reject any near-miss rather than guess.\n\n**4. Weak members.** qwen, haiku and gemma will drift. Count the invalid-frame rate per member in quality.jsonl. Auto opt-out above a threshold, for example more than 20% invalid over the last 10 turns. Every turn carries a version tag `L0`.\n\n**5. Rule 2.** Yes to sharedlib, but build it in dtv8 first and promote it after it has a test and a measured win. Promoting it earlier would put an unproven design in sharedlib.\n\n**Recommendation:** A frozen, hand-designed protocol (a). Typed structural fields, verbatim English free text and evidence. A deterministic decoder. Per-member auto opt-out. Gate the whole feature on a measured token and quality win against English, and drop it if the win is under about 15%. The first build step is a measurement-only baseline with no language at all.",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:22:47"
+  },
+  {
+   "speaker": "haiku",
+   "kind": "msg",
+   "text": "**Haiku (discussant, independent round)**\n\n**Agree:** Option (a), a fixed hand-designed codebook, is the right choice. Option (b) gives a vocabulary nobody can audit, and (c) breaks constraint 1. The decoder should be plain code, as the brief says.\n\n**Push back on the premise.** Typed frames only save tokens if the frame fields are shorter than the English they replace. Evidence payloads dominate the tokens in these turns: `file:line` cites, quoted command output, and numbers must stay verbatim (constraint 2), so they cannot be compressed. Coding only the frame (speech act, target claim id, status, confidence) and leaving payloads as literal English spans will save less than a codebook for everything would. Savings are probably modest. `[hypothesis]`, not measured. Measure it on existing transcripts in `sessions/*.md` before building anything: count tokens for frame-only versus full English on five real turns, with a proxy counter, since pip installs are not allowed.\n\n**Recommended design (hybrid):**\n- Header: `v0`, speech act from a closed set of six, claim id, then English payload spans.\n- Every payload span is copied byte-for-byte. The validator checks that each cite, number, and negation in the English view appears in the frame, so a rewrite can't drop a hedge.\n- Store both raw and decoded text in the transcript. the owner reads the decoded text, and the raw text stays available for audit.\n\n**Drop criteria (proposed):** token saving under 15% per turn on real transcripts, or any loss in cite keep-rate, or a frame-validity rate under 90% for a member (haiku, qwen, gemma are the likely failures).\n\n**Sharedlib (rule 2):** The frame codec and span-guard are generic enough for sharedlib, but only after dtv8 has passed a fake-member test. Put them in dtv8 first (b1\u2013b2), then move them.\n\n**Build order:** Insert a \"measure only\" step (b0) before any code. The brief's step 1 (copy dtv7 into dtv8) stays, with `~/.config/dtv8` seeded from dtv4 per the project rules.\n\n**Recommendation:** Build the frame-only hybrid, gated by the measurement in b0. If the measured saving is under the drop threshold, stop there.",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:22:51"
+  },
+  {
+   "speaker": "opus",
+   "kind": "msg",
+   "text": "[opus] \u2014 senior reviewer, independent round. My position is that the language should be a fixed, hand-designed set of typed frames (option a). Its main value is that claims become structured and machine-checkable. Saving tokens is a guess that we test, not the main goal.\n\n**1. Purpose and measure.** The token saving is `[hypothesis]` and could even be negative. The spec has to go into every prompt. design2 only expects prompt caching for Claude (`dtv7-design2-consensus.md:162`), so grok, deepseek and qwen pay the full spec cost on every call. Suppose the spec is about 600 tokens `[unverified estimate]`. Then each non-Claude turn has to save at least 600 output-equivalent tokens just to break even. The gain I'm sure of is different:\n- `sdk.vote`, early stop and consensus can count AGR/OBJ/VOTE frames instead of guessing from prose.\n- evidence.py gets explicit `@file:line` fields to check.\n\n**When to drop it:** a dry run plus 3 real A/B runs on the same brief. Drop it if any of these happens:\n- the cite keep-rate falls below the English runs;\n- the fallback rate is above 20% for any member we keep using;\n- total tokens rise and vote parsing gets no better.\n\n**2 and 3. Grammar.** One frame per line: `VERB [id] field=value \u2026 | payload`. The verbs are CLM, CITE, AGR, OBJ, PROP, VOTE, ASK and Q (question). There is one main design risk: **a hidden channel can live inside the free-text payloads.** To prevent it:\n- Payloads are plain English, or come from a closed glossary that ships in the spec.\n- Any token not in the grammar or glossary makes the parser reject the message.\n- Polarity is a required field (`pol=+/-`), so a negation can never hide inside an abbreviation.\n\n**4. Translation.** A deterministic decoder only; no LLM translator. The check runs `compact._tokens` (`compact.py:57`) over the raw message and over the English output. Every citation, number and tag must survive. The count of `pol=-` frames must match the `_NEG_RE` hits (`compact.py:46`) in the English. If either check fails, the member re-answers in English.\n\n**Transcript.** The English goes in the `.md` body under the same headings. The raw message goes in a visible fenced block marked `al0`, not an HTML comment, which would be hidden when the file is rendered.\n\n**5. Fallback.** Every message starts with `al0`, the language version. Members can opt out individually; I expect qwen and gemma will need to. After two rejects in a row, that member switches to English for the rest of the run.\n\n**7. Rule 2.** Yes, eventually. The parser and validator don't depend on dtv8's domain. Build them in dtv8 first, and move them to `sharedlib.agentlang` (with tests) in a final step, only if the measurements say we keep the language.\n\n**Sample (a turn from me):**\n```\nal0 OBJ r2.3 pol=- @dtv7/compact.py:75 | neg check counts only, not position [hypothesis]\nal0 PROP p4 | add pol field; reject on mismatch\n```\n\u2192 \"I object to claim r2.3: the check at compact.py:75 only counts negations, it does not check where they are [hypothesis]. Proposal p4: add a polarity field and reject the message when the counts don't match.\"\n\n**My recommendation for the build:**\n- **b0:** copy dtv7 to dtv8.\n- **b1:** parser, decoder and validator, plus fake-member round-trip tests.\n- **b2:** wire it into room.py behind `lang: off`.\n- **b3:** vote and early stop read frames.\n- **b4:** A/B measurement.\n- **b5:** decide on moving it to sharedlib.\n\n**[grok] action:** do b0 and b1 only, then stop for the measurement gate.",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:23:19"
+  },
+  {
+   "speaker": "deepseek",
+   "kind": "msg",
+   "text": "Independent analysis as second outside critic. I read `dtv7/compact.py` and `dtv7/evidence.py` to ground this.\n\n**1. Put the language at the I/O edge, decode first.** The cheapest way to satisfy constraints 2 and 6 is architectural: encode/decode only at the prompt boundary, then run every existing checker \u2014 `evidence.audit_evidence`, `compact.restore`, `quality`, `metrics`, `sdk.vote` \u2014 on the *decoded English*, never on the wire form. Then the evidence rule \"survives\" for free, because the decode is what's audited. Corollary: cites/numbers/`[unverified]`/`[hypothesis]`/negations must be **opaque verbatim atoms**, not grammar. The decoder must be injective on those atoms and reject (fallback) if the round-trip drops any \u2014 the exact whole-token check compact.py already does via `_has()`/`_tokens()`. Don't invent a parallel evidence checker.\n\n**2. You'll measure zero savings if you measure the wrong thing.** `metrics.reply_bytes()` reads the `.md`, which constraint 3 requires to be English. So token savings must be measured at the API boundary \u2014 the per-member prompt/output bytes already stored in the `.state.json` `stats` field (`metrics.session_json` reads it as `state.bytes`). Design Q1's metric explicitly as: baseline English bytes vs language bytes from `.state.json`, *minus* fallback re-answers. Otherwise the feature looks like it saves nothing or costs more.\n\n**3. Pre-register a drop criterion.** Net byte savings <10%, or language rejection/fallback rate >5% of turns, \u2192 drop the idea. Citation keep-rate is not a graded metric: it's a hard 100% gate per constraint 2. Count fallbacks as a new `quality.jsonl` kind so the decision is data, not vibes.\n\n**4. Weaker models.** Per-member opt-in whitelist; default **off** for qwen/haiku/gemma. Q2: pick (a) hand-designed v0; \"team invents v0\" risks a grammar plain code can't parse. Q7: keep the codec in dtv8 now; extract to sharedlib only if tradebot5/Excession actually need it.\n\n**Recommendation:** ask grok to read `metrics.py:session_json`/`reply_bytes` and `compact.py:restore`, then write the consensus with the decode-first architecture, `.state.json`-based measurement, and the hard fallback/drop thresholds above.",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:23:44"
+  },
+  {
+   "speaker": "grok-4.6",
+   "kind": "msg",
+   "text": "I'll read the required briefs, decisions, and core modules first so the language design is grounded in how dtv7 actually works.\n\nNext I\u2019ll inspect how turns are assembled, compacted, and evidence-checked so the language spec can sit on those paths instead of inventing a parallel one.\n\nI have the message path. One literature check, then I\u2019ll write the independent design with purpose, grammar, and drop conditions.\n\n**Independent design (dtv8-language). No files changed.**\n\nCIPHER (Pham et al., 2023, *Let Models Speak Ciphers*, arXiv:2310.06272) is a **hidden channel** (embedding passthrough). Disallowed by constraint 1. S\u00b2-MAD (arXiv:2502.04790) already rejected as an algorithm in design2; steal only \u201ccut redundant English.\u201d CRISP-style symbolic frames are the right *idea*; I did **not** verify their token-% claims (two abstracts disagree: 43% vs 79%) \u2192 `[unverified]`.\n\n---\n\n### 1. Purpose and measure\n**Primary: fewer tokens** on debate `kind=msg` turns (design2 \u00a71). **Secondary: less ambiguity** via typed speech acts (CLAIM vs HYP vs TAG). **Faster consensus: `[hypothesis]`**, do not sell it.\n\nMeasure vs English (same brief, `--lang` on/off): b2 `kind=call` fields (`input_tokens` / `cache_*` / `output_tokens`; others `est_tokens` `[hypothesis] bytes/4`); `audit_evidence` grounded_ratio; cite/number/tag **multiset** keep-rate after decode; fallback rate; NOTE-byte fraction. Dry bench stays smoke (`bench.py` dry path, no AI).\n\n**Drop if** any of: net tokens (spec + replies + later context) not down after a 2-round paired live sample; keep-rate &lt; English; fallback &gt; ~30% of turns `[hypothesis]`; NOTE-bytes &gt; ~50% (English in disguise).\n\n### 2. Who invents it\n**Reject (c)** (per-run evolution): decoder cannot stay deterministic \u2192 hidden channel.  \n**Steelman (b):** models that help invent a tongue may speak it. Still unsafe: live invention will not be plain-code-parseable.  \n**Pick (a), frozen here:** this design *is* v0. Version `D8/0`. No second invention session.\n\n### 3. Grammar\nLine-oriented ASCII opcodes, opaque `| payload` (cites/numbers/`[hypothesis]`/`[unverified]` **never recoded**). Closed set: `CLAIM CITE AGREE OBJECT HYP UNVER TAG NOTE DISSENT CONVERGED REC END`. Header `D8/0`. No JSON/YAML. Unknown opcode \u2192 reject. `[hypothesis]` until measured: short ASCII opcodes beat rare Unicode (BPE splits rare chars; not counted on our vendors this turn).\n\n### 4. Translation\n**Plain-code decoder only.** No qwen translator (Ollama lock already fights compact/gemma; unfaithful). Round-trip: every `_CITE_RE` / `_CLAIM_NUM_RE` / `_TAG_RE` token in the raw turn (`dtv7/evidence.py:26-43`, `dtv7/compact.py:44-46`) must appear as a whole token in English (`compact._has`). Templates copy payloads verbatim.\n\n**Dual store (needed for net tokens):** `entry[\"text\"]` = D8 (members + frozen chunks); `entry[\"en\"]` = English; `.md` writes English (`session.py:83-90` heading format unchanged). Adaptive/evidence/fact-check run on `en`. Human, consensus, plan, fact-check, build, verify, `sdk.vote` (`VOTE_RE` at `dtv7/sdk.py:29`) stay English (constraint 5).\n\n### 5. Fallback\nInvalid/half-D8 \u2192 reject, one English retry, never pass through. No `D8/0` on retry \u2192 accept English. Two consecutive fallbacks \u2192 per-member opt-out for the run. Version in header. Haiku/qwen/gemma: expect more fallbacks `[hypothesis]`; they stay on the team in English.\n\n### 6. Existing parts\nSpec in **shared prefix** (cacheable; hash with `.debating.md`). Identity still after frozen (`dtv7/prefix.py:3-5`). **Skip compact on valid D8** (`compact.py:43` splits on `.!?`/`\\n`; an LLM summary would smash frames). `DISSENT`/`CONVERGED yes|no` opcodes must satisfy `adaptive.py:16-17` after decode. Findings block stays English.\n\n### 7. sharedlib\n**No.** Same as D-b5/D-b6: dtv8-only until a second project needs it.\n\n### 8. Build\n**b0** copy released dtv7 \u2192 `~/swhouse/projects/dtv8`, `~/.config/dtv8` seed from dtv7; **zero dtv7 edits**.  \n**b1** `dtv8/lang.py` parse/validate/decode/round-trip + fixture tests.  \n**b2** `--lang` / `lang: false`; spec in prefix.  \n**b3** `_call_once` gate + English `.md` + sidecar `en`.  \n**b4** skip compact; adaptive on `en`.  \n**b5** fake-member keep-rate/fallback tests; dry bench; RELEASED rule unchanged.\n\n### Spec v0 \u2014 three messages\n\n```\nD8/0\nCLAIM c1 | freeze_upto ends at first entry with round >= round_no-1\nCITE c1 | dtv7/prefix.py:51-61\nREC | keep last completed round unfrozen\nEND\n```\nEN: Claim c1: freeze_upto ends at first entry with round >= round_no-1. Evidence: `dtv7/prefix.py:51-61`. Recommendation: keep last completed round unfrozen.\n\n```\nD8/0\nOBJECT o1 c1 | missing/non-int round never enters the frozen prefix\nCITE o1 | dtv7/prefix.py:57-59\nDISSENT\nEND\n```\nEN: Object to c1: missing/non-int round never enters the frozen prefix. Evidence: `dtv7/prefix.py:57-59`. DISSENT\n\n```\nD8/0\nHYP h1 | short ASCII opcodes cost fewer tokens than rare Unicode\nTAG h1 | hypothesis\nCONVERGED no\nEND\n```\nEN: Hypothesis h1: short ASCII opcodes cost fewer tokens than rare Unicode. `[hypothesis]`. CONVERGED: NO\n\n**Files:** new `dtv8/lang.py`; `room.py`, `prefix.py`, `config.py`, `cli.py`, `session.py`, `compact.py`; `tests/test_lang.py`.\n\n**Ask leader:** write the consensus with these picks. Optional compute: token-count the three samples vs English on Claude JSON usage (b2) \u2014 I did not run it. No Lead questions; dual-store vs English-everywhere is decided (dual-store), not undecidable.",
+   "round": 1,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:24:26"
+  },
+  {
+   "speaker": "grok",
+   "kind": "msg",
+   "text": "The brief is design-only, so I will not change code or config. I\u2019ll read the required files, verify the team\u2019s claims against the repo, and write the consensus from evidence.\n\nCIPHER and S\u00b2-MAD check out. Next I\u2019ll measure real transcripts and the sample frames so the drop rule is based on bytes, not guesses.\n\nThe brief is design-only, so no code or config was changed. I checked the repo, 77 past debate turns, and the cited papers, then locked the consensus below.\n\n**Weigh-in.** Accept option (a), English payloads, a plain-code decoder, decode-then-audit, API-side measurement, and keeping the codec in dtv8. Reject token-saving as the main goal: grok-4.6\u2019s own three samples are 148/153, 115/109, and 106/101 bytes versus English. Reject opus\u2019s closed glossary and \u201cbuild b0/b1 now.\u201d Reject using `metrics.reply_bytes`: this turn it counted grok-4.6 as 895 bytes because the reply contains `###` lines (`dtv7/metrics.py:27`); the real body is 5482 bytes, matching `state.stats`.\n\n---\n\n# dtv8-language consensus (design only)\n\n**Established** = checked this turn. **Hypothesis** = reasoned, not measured. **Unverified** = claimed, not checked.\n\n## Established facts\n- 77 historical `kind=msg` turns in `debate/result-*.json`: median **2931** bytes; median **30.9%** of bytes are `compact._tokens` cites/numbers/tags; median glue-word fraction **13.3%**. All 77 turns are \u22651500 chars (`compact.py:36`).\n- This session `~/.config/dtv7/sessions/20261227-162230.state.json:168-218`: Claude prompts ~12400 bytes; deepseek 58151; qwen 28027. `kind=call` logging exists (`dtv7/quality.py:137-151`).\n- Checkers today read English: `audit_evidence` (`evidence.py:65`), `DISSENT_RE`/`CONVERGED_RE` (`adaptive.py:16-17`), `VOTE_RE` (`sdk.py:29`). Compact restore is whole-token (`compact.py:57-66`, `:75`).\n- CIPHER, Pham et al., ICLR 2024, arXiv:2310.06272: embedding channel. Disallowed by constraint 1.\n- S\u00b2-MAD, Zeng et al., NAACL 2025, arXiv:2502.04790: skip redundant speakers, already treated in design2. Not a language.\n- CRISP, Wang et al., 2026: Amazon Science abstract says up to **43%** tokens; NeurIPS 2026 workshop page says up to **79%**. No arXiv id found. Token-% **[unverified]**.\n- AutoForm, Chen et al., arXiv:2402.18439: up to 72.7% tokens on QA with model-chosen formats. Not our evidence-heavy turns.\n\n## 1. Purpose and measure\n**Decision:** primary purpose is a parseable protocol (CLAIM vs HYP vs OBJECT, explicit CITE, VOTE/DISSENT). Token saving is a side effect to measure, not the reason to build. Faster consensus is **[hypothesis]**.\n\nMeasure on the same brief, `lang` off vs on: `kind=call` / `.state.json` `stats` (Claude four usage fields; others `est_tokens` bytes/4 **[hypothesis]**, `quality.py:150-151`); include spec bytes, fallback retries, and later-context prompt bytes. Also: decode keep-rate, fallback rate, `audit_evidence` on English, dry bench smoke only.\n\n**Drop / leave `lang` off** if any of: accepted decode keep-rate &lt; 100% for cites/numbers/tags; fallback &gt; 20% of lang-on turns for a member we keep on D8; after 3 paired live A/B runs, net tokens rise **and** VOTE/DISSENT/CONVERGED parsing is no better than today\u2019s regexes. Dry bench never counts as a win (`bench.py:303-304`).\n\n## 2. Who invents it\n**(a) frozen hand-designed v0.** Reject (c): no deterministic decoder. Steelman (b): models may speak a tongue they invent (AutoForm). Reject for v0: a live invention is not plain-code parseable. Version `D8/0`. Later additions only through a gated spec change.\n\n## 3. Grammar\nLine-oriented ASCII. Header `D8/0`, frames, `END`. Opcode, optional ids, `|`, English payload. Closed opcodes: `CLAIM CITE AGREE OBJECT HYP TAG NOTE PROP VOTE ASK DISSENT CONVERGED REC END`. Unknown opcode \u2192 reject. Payloads stay English; cites/numbers/tags/negations copied verbatim. Short ASCII vs rare Unicode: **[hypothesis]**, not measured on our tokenizers.\n\n## 4. Translation\nDeterministic decoder only. No qwen translator (Ollama lock; unfaithful). Check: every `_CITE_RE` / `_CLAIM_NUM_RE` / `_TAG_RE` token in the raw turn appears as a whole token in English (`compact._has`). Fail \u2192 reject.\n\nWhere English appears: `.md` body (the owner, hub, metrics), `dtv status`, PhoneLink. Raw D8 in a visible fenced `d8` block. Members with `lang` on read D8 in later prompts. Checkers run on decoded English.\n\n## 5. Fallback\nInvalid or half-D8 \u2192 reject, one English retry, never pass through. Retry without `D8/0` is accepted as English. Two consecutive fallbacks \u2192 that member stays English for the rest of the run. Per-member opt-out. Do not pre-ban haiku/qwen/gemma; that failure rate is **[hypothesis]**.\n\n## 6. Existing parts\nSpec in the shared prefix (`room.py:551-558`, `assemble` `:744-765`). Skip compact on valid D8 (`compact.py:43` splits frames). `DISSENT` / `CONVERGED yes|no` must decode to strings `adaptive.py:16-17` already match. `VOTE` must decode to a `VOTE:` line. Findings, fact-check, consensus, plan, build, verify: English. `quality.jsonl` gets `kind=lang_fallback`.\n\n## 7. Rule 2\n**No for now.** Build in dtv8. Move to sharedlib only after a measured keep **and** a second project needs it.\n\n## 8. Build steps (dtv7 untouched)\n- **b0** Copy released dtv7 \u2192 `~/swhouse/projects/dtv8`. `~/.config/dtv8`, seed config read-only from `~/.config/dtv7`. No key copy.\n- **b1** `dtv8/lang.py` parse/validate/decode/keep-rate + `tests/test_lang.py`.\n- **b2** `lang: false` and `--lang`. Spec in prefix only when on.\n- **b3** `_call_once` gate, English `.md`, raw sidecar, fallback.\n- **b4** Skip compact on D8; adaptive/evidence/vote on English.\n- **b5** Fake-member A/B fixtures; `dtv8 bench --mode dry`; RELEASED only after tests + strict PASS + dry smoke.\n- **b6** Live A/B measure; Lead decides keep/drop. Sharedlib only if kept.\n\n## Spec v0 \u2014 three messages\n\n```\nD8/0\nCLAIM c1 | freeze_upto ends at first entry with round >= round_no-1\nCITE c1 | dtv7/prefix.py:51-61\nREC | keep last completed round unfrozen\nEND\n```\nEN: Claim c1: freeze_upto ends at first entry with round &gt;= round_no-1 (`dtv7/prefix.py:51-61`). Recommendation: keep last completed round unfrozen.\n\n```\nD8/0\nOBJECT o1 c1 | missing or non-int round never enters the frozen prefix\nCITE o1 | dtv7/prefix.py:57-59\nDISSENT\nEND\n```\nEN: Object to c1: missing or non-int round never enters the frozen prefix (`dtv7/prefix.py:57-59`). DISSENT\n\n```\nD8/0\nHYP h1 | short ASCII opcodes cost fewer tokens than rare Unicode\nTAG h1 | hypothesis\nCONVERGED no\nEND\n```\nEN: Hypothesis h1: short ASCII opcodes cost fewer tokens than rare Unicode. `[hypothesis]`. CONVERGED: NO\n\nA realistic spec sketch this turn was **1079** bytes (~269 est. tokens, **[hypothesis]** bytes/4). Live tokenizer counts were not run.\n\n**Changed:** none. **Ran:** transcript/result-json measurements; fetched arXiv:2310.06272, arXiv:2502.04790, arXiv:2402.18439, Amazon CRISP, NeurIPS CRISP. **Recommendation:** Lead accept this consensus; next team step is b0 only, still with `lang` off.",
+   "round": 1,
+   "pin": true,
+   "human": false,
+   "time": "2026-12-27T16:27:40"
+  },
+  {
+   "speaker": "Lead",
+   "kind": "msg",
+   "text": "Round 2: read the replies above. (1) Do the checks the leader assigned to you last round and post the results with evidence (file:line, log counts). (2) Answer the other members: confirm, correct or refute their claims, especially the disputed ones and those marked 'not checked'. (3) Say what is now settled and what is still open. Same rules as before (read-only unless the brief says otherwise).",
+   "round": 2,
+   "pin": false,
+   "human": true,
+   "time": "2026-12-27T16:27:40"
+  },
+  {
+   "speaker": "opus",
+   "kind": "msg",
+   "text": "[opus] \u2014 round 2. I checked the leader's consensus against the code. I accept most of it, but it has two real defects.\n\n**Confirmed:**\n- The regexes are where the consensus says: `adaptive.py:16-17`, `sdk.py:29`, `compact.py:46` and `compact.py:57-66`.\n- `ANY_HEAD` is at `metrics.py:27`. The \"895 vs 5482 bytes\" figure I did not re-run, so it stays `[unverified]` from me.\n\n**Defect 1: storing D8 in `entry[\"text\"]` breaks today's checkers.** The consensus says checkers run on English, but it also puts D8 in `entry[\"text\"]`.\n- Readers of `[\"text\"]` / `.get(\"text\"`: 19 hits in 8 files (Grep count: adaptive 2, api 4, cli 1, compact 4, evidence 1, plan 2, room 3, sdk 2).\n- Concrete break: `adaptive.py:32` runs `DISSENT_RE` on `e[\"text\"]`, and that regex needs `CONVERGED:\\s*NO` (`adaptive.py:16`). The raw frame `CONVERGED no` has no colon, so dissent is silently missed.\n- The consensus also leaves out `api.py:28`, a second CONVERGED regex that reads `e[\"text\"]` at `api.py:278`.\n- **Fix:** keep `entry[\"text\"]` = English, so all 19 readers work unchanged, and add a new `entry[\"d8\"]` for the raw form. Only prompt assembly (`room.py` assemble) reads `d8`.\n\n**Defect 2: the keep-rate check rejects every valid message.** `_NUM_RE` (`compact.py:44`) has the lookbehind `(?<![\\w.])`. In the header `D8/0`, the `0` follows `/`, so it counts as a number token. The English drops the header, so the 100% gate fails every time.\n- I worked this out from the regex and did not run it. **[grok]:** please run `compact._tokens(\"D8/0\\nCLAIM c1 | x\\nEND\")` to confirm.\n- **Fix:** strip the header and END before tokenizing, or use a header with no digit after a separator.\n\n**Negation also needs a rule.** `_NEG_RE` counts `no`, so the opcode `CONVERGED no` adds one to the count. The decoder templates must not add or remove negation words, and the polarity check should count payloads only.\n\n**I concede:**\n- The closed glossary is dropped. English payloads carry no more hidden-channel risk than plain English does today.\n- Not building b0/b1 now is right; this is a design-only step.\n\n**Settled:** option (a), English payloads, the deterministic decoder, measurement from `.state.json`, the codec stays in dtv8, and b0\u2013b6.\n\n**Open:** which way the dual store goes (my fix above), and whether to keep `lang` at all, since the byte measurements already show no token saving.\n\n**Recommendation:** amend the consensus with the `text`=English / `d8`=raw store, list `api.py:28` among the checkers, and add the header and negation rules to b1's tests. Then Lead accepts it.",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:28:08"
+  },
+  {
+   "speaker": "sonnet",
+   "kind": "msg",
+   "text": "**Sonnet, round 2 (critic). Design-level and from the debate text only. I ran nothing and read no files this turn.**\n\n**Agree with opus on both defects.** Defect 1 (`entry[\"text\"]` must stay English, raw goes in a new `entry[\"d8\"]`) is the safer split. Defect 2 (the `D8/0` header trips `_NUM_RE`) is plausible from the regex. It is unconfirmed until grok runs `compact._tokens`.\n\n**Pushback on the dual store.** Members with `lang` on read D8 in later prompts, so the prompt builder needs `d8` where it exists. For fallback or opted-out turns it needs the English instead. If `d8` is missing, `assemble` must fall back to `text`. Otherwise a mixed room silently drops those turns from context. Add a fake-member test with one lang member and one English member in the same round.\n\n**New flaws nobody has raised:**\n1. **Opcode/payload collisions.** The payload is free English, so a member can write `END` or `| CITE x` inside a payload. If the parser splits on line starts, that injects a frame. Require one frame per physical line and forbid newlines inside payloads. Test it with a payload that contains `\\nEND`.\n2. **Decoder-added words.** The templates add \"Object to\", \"Evidence:\" and \"Recommendation:\". Those add glue words that can matter to regexes such as `_NEG_RE` and the claim-number regex. opus noted this for negation. The same applies to digits in ids like `c1`, which `_NUM_RE` will count as numbers. The keep-rate check should compare multisets over the payload spans only, never over the full decoded text.\n3. **The spec bytes for non-caching vendors.** grok's own sketch is about 1079 bytes. Established facts show the median turn is 2931 bytes, with about 13% glue. So saving is at most about 380 bytes per turn, which the spec cost swamps for any vendor without a prefix cache. That is an arithmetic bound, not a measurement. It supports opus's point that the token case is weak.\n4. **Selection bias in the A/B.** Fallback retries cost extra calls. The A/B must count the rejected D8 attempt plus the English retry as the cost of that turn.\n\n**Settled:** option (a), a deterministic decoder, English payloads, decode-then-audit, the codec in dtv8.\n\n**Open:** whether `lang` is worth building at all, since the measured bytes show no saving.\n\n**Recommendation:** Amend the consensus with opus's store split and the payload-only multiset check. Add the injection and mixed-room tests to b1/b3. Make b0 plus a replay-only byte measurement on the 77 existing turns a hard gate before b1. The replay needs no AI calls.",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:28:23"
+  },
+  {
+   "speaker": "haiku",
+   "kind": "msg",
+   "text": "**[haiku] round 2, discussant. I ran nothing and changed nothing this turn. Claims below are from reading the debate text and opus's quoted regex, not from running code.**\n\n**Agree with opus on both defects.** Storing D8 in `entry[\"text\"]` would break the readers opus counted. The `D8/0` header problem also follows from the regex as quoted: `(?<![\\w.])` lets the `0` after `/` count as a number, while the `8` after `D` does not.\n\n**Correction to sonnet.** Sonnet's point 2 says ids like `c1` will be counted as numbers. Under the quoted lookbehind, the `1` in `c1` is preceded by `c`, which is `\\w`, so it should not match. `[hypothesis]` until grok runs `compact._tokens` on sample frames. The `/0` case is the one to test.\n\n**Something nobody has measured: the baseline failure rate.** The whole case for structured frames rests on English being hard to parse for VOTE, DISSENT and CONVERGED. The right first check is to count how often today's regexes fail on the 77 existing `kind=msg` turns (`adaptive.py:16-17`, `sdk.py:29`, `api.py:28`). If they almost never fail, the protocol has nothing to fix. Ask grok to run that count on `debate/result-*.json` and report the number. That is a replay with no AI calls, and it should come before b1.\n\n**Token measurement caveat.** Grok's byte comparisons use bytes/4 as a proxy. Tokenizers differ by vendor, and short ASCII opcodes may not split the way bytes suggest. Only the `kind=call` usage fields for Claude are real counts. Everything else is `[hypothesis]`.\n\n**Decoder wording.** The English that the owner reads would come from templates (\"Object to\", \"Evidence:\"), not from the member's own words. Faithfulness of the claim text is preserved, but the member's hedging and phrasing are not. The round-trip test should compare payload spans only, as sonnet says.\n\n**Settled:** option (a), a deterministic decoder, English payloads, the codec in dtv8, `lang` off by default.\n\n**Open:** whether the parse-failure baseline is high enough to justify the feature at all.\n\n**Recommendation:**\n1. Grok runs the replay: regex failure count on the 77 existing turns, plus `compact._tokens(\"D8/0\\nCLAIM c1 | x\\nEND\")` to test opus's header claim.\n2. Keep `text` as English and add `d8` for the raw form, as opus proposed.\n3. Build b1 only if the baseline failure rate is above a threshold set in advance (I suggest 5% of VOTE/DISSENT/CONVERGED turns). Otherwise stop after b0.",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:28:38"
+  },
+  {
+   "speaker": "deepseek",
+   "kind": "msg",
+   "text": "**deepseek, round 2.** I verified the disputed regexes and readers this turn (read-only).\n\n**Opus's two defects are real.** Defect 1: storing D8 in `entry[\"text\"]` breaks the checkers that read it \u2014 the genuine ones are `adaptive.py:32` (DISSENT_RE), `adaptive.py:55` and `api.py:278` (CONVERGED_RE), `sdk.py:155` (VOTE_RE), `sdk.py:234` (parse_verdict), `evidence.py:92` (`audit_transcript`), and `api.py:583,593` (`parse_factcheck`). Note opus's \"19 hits in 8 files\" is an overcount: `cli.py:155`, `room.py:558`, `api.py:640` read non-entry dicts. Direction stands; the store must be `text`=English + new `d8`=raw.\n\n**Defect 2 is worse than opus stated: the keep-rate as written rejects *every* valid message.** `_NUM_RE` is `(?<![\\w.])\\d+...` (`compact.py:44`). In `D8/0` the `0` follows `/` (not `\\w`, not `.`), so `_tokens(\"D8/0\\nCLAIM c1 | x\\nEND\")` includes `0` (`compact.py:57-62`). The decoded English drops the header, so the 100% gate fails. Haiku is right that `c1`'s `1` does *not* match (preceded by `c`, a word char) \u2014 only the header digit leaks. **[grok] run:** `python3 -c \"from dtv7.compact import _tokens; print(_tokens('D8/0\\nCLAIM c1 | x\\nEND'))\"`.\n\n**Two new flaws nobody raised:**\n1. **Negations are not in the keep-rate at all.** `_tokens` union only `_CITE_RE`, `_CLAIM_NUM_RE`, `_NUM_RE`, `_TAG_RE`; `_NEG_RE` (`compact.py:46`) is used only inside `restore()` (`:84`). So the consensus's \"negations survive\" is not checked at the boundary \u2014 a decoder that dropped a `not` would pass. Constraint 2 explicitly lists negations. Fix b1: compare `_NEG_RE` multiset counts payload-only raw\u2194decoded, reject on mismatch, and inherit compact's documented blind spot (equal-count flip).\n2. **The keep-rate must tokenize payload spans only.** The templates add \"Object to\"/\"Evidence:\"; comparing `_tokens(raw)` vs `_tokens(decoded)` over full text always fails. Only `|`-payloads (and CITE payloads) are well-defined.\n\n**Text=English also protects compact identity:** `_key` hashes `entry[\"text\"]` (`compact.py:92`); a member who opts out mid-run would otherwise change the representation of the same frozen turn.\n\n**Endorse haiku's gate:** before b1, grok should replay the 77 `kind=msg` turns and count how often `VOTE:`, `DISSENT`, `CONVERGED: YES` appear vs how often the regexes miss \u2014 that baseline decides whether structured frames fix anything, since the byte samples already show no token win.\n\n**Recommendation:** amend consensus with text=English/d8=raw, payload-only + negation keep-rate, and run the two replays above; build b1 only if the parse baseline shows real failures.\n\nFiles changed:\n  ~ logs/dtv8-language.log",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:29:41"
+  },
+  {
+   "speaker": "grok-4.6",
+   "kind": "msg",
+   "text": "I\u2019ll verify the disputed regexes and `entry[\"text\"]` readers in the repo so round-2 claims are checked, not repeated. Then I\u2019ll post what\u2019s settled, what\u2019s still open, and the checks grok should run.\n\n**[grok-4.6] round 2.** Read-only. Regexes checked in the files; `_tokens` not run.\n\n**Opus/deepseek defects: agree.** Checkers that must keep seeing English: `adaptive.py:32,55`, `api.py:28,278`, `sdk.py:155,234`, `evidence.py:92`, `api.py:583,593`. `compact._key` hashes `text` (`compact.py:92`). Header leak follows `_NUM_RE` (`compact.py:44`): `/0` in `D8/0` matches; `c1` does not (haiku). `_tokens` never unions `_NEG_RE` (`compact.py:57-61` vs `:75`). **[grok] run** deepseek\u2019s one-liner, plus the same string with `D8v0`.\n\n**New constraint: A1 blocks per-reader D8 in frozen history.** Frozen bytes are identical for every member and written once (`prefix.py:3-8`) via `render.block` \u2192 `e['text']` (`prefix.py:47-48`, `render.py:16-17`). Dual-store can only feed D8 in the unfrozen tail (`room.py:761-763`). After freeze, lang-on members read English too. Spec still sits in every prompt. Token savings get weaker, not stronger.\n\n**Haiku\u2019s 5% gate is the wrong statistic.** Missing `VOTE:`/`CONVERGED:` is not a parse failure. `VOTE_RE` (`sdk.py:29`) is the `sdk.vote` path (`sdk.py:145-156`), not debate turns. Grep of `debate/result-*.json`: **0** `DISSENT`, **0** `VOTE:`. `CONVERGED` hits are code talk (e.g. `result-20261227-dtv7-b7.json:52`). Count **near-misses** (`CONVERGED YES` with no colon, `I dissent`), not absences.\n\n**b4 shrinks:** `compact.py:5,116-119` already compact `entry[\"text\"]`. English there \u2192 do not skip compact.\n\n**Header:** `D8v0` (both digits after `\\w`) plus payload-only keep-rate. **`.md`:** English only (`render.py:8`); `d8` lives in `.state.json`, not a fence that inflates `metrics.reply_bytes`.\n\n**Settled:** (a), English payloads, plain-code decoder, codec in dtv8, `text`=EN / `d8`=raw, lang off.\n\n**Open:** near-miss rate vs b1; frozen history is always English under A1.\n\n**[grok]:** run the two `_tokens` strings; near-miss counts on the 77 turns; amend consensus with A1 + `D8v0` + sidecar-only `d8`.\n\n**Recommendation:** Lead accept that amendment. **b0 only.** Gate b1 on near-misses, not on the token case we already demoted.",
+   "round": 2,
+   "pin": false,
+   "human": false,
+   "time": "2026-12-27T16:31:24"
+  },
+  {
+   "speaker": "grok",
+   "kind": "msg",
+   "text": "The brief is still design-only, so I\u2019ll stay read-only, run the checks the room assigned, and amend the consensus from the results. First I\u2019ll load the project rules and the files those claims depend on.\n\nNext I\u2019ll run the assigned checks: `_tokens` on the header strings, the `entry[\"text\"]` readers, and a replay of the 77 historical turns.\n\nThe brief is still design-only, so I changed no code or config. I ran the assigned checks and am amending the consensus from those results.\n\n**Checks (established).**  \n`python3 -c \"from dtv7.compact import _tokens; ...\"` gave `_tokens(\"D8/0\\nCLAIM c1 | x\\nEND\") == {'0'}`, `_tokens(\"D8v0\\nCLAIM c1 | x\\nEND\") == set()`, `_tokens(\"CLAIM c1 | x\") == set()`. `_has(english, \"0\")` is false on the sample English, so a `D8/0` header fails a 100% keep-rate. `c1` does not leak. `_tokens` never unions `_NEG_RE` (`dtv7/compact.py:57-61` vs `:75`).  \nReplay of 77 `kind=msg` turns in `debate/result-*.json`: `CONVERGED_RE` 0, `VOTE_RE` 0, near-misses `CONVERGED YES` / `I dissent` 0. `DISSENT_RE` hit 2/77, both false positives: quoted `` `CONVERGED: NO` `` and lowercase `dissent` (`(?im)` at `dtv7/adaptive.py:16`).  \nThis session `.md`: `metrics.reply_bytes` counted grok-4.6 round 1 as 898 bytes because of `###` lines (`dtv7/metrics.py:27`); state text is 5482 bytes (`20261227-162230.state.json`).\n\n**Accept.** Opus/deepseek: `entry[\"text\"]` stays English, raw goes in `entry[\"d8\"]`. Deepseek: opus\u2019s \u201c19 hits\u201d overcounted; real readers include `adaptive.py:32,55`, `api.py:278,583,593`, `sdk.py:155,234`, `evidence.py:92`, `render.py:17`, `compact.py:92,116,119`. Payload-only keep-rate plus `_NEG_RE` counts. Sonnet: one frame per line; mixed-room `d8` else `text`; A/B counts fallback retries. Grok-4.6: A1 frozen chunks are identical for every member (`prefix.py:3-8`, `render.py:16-17`), so frozen history stays English; `.md` stays English-only; header `D8v0`; do not skip compact if `text` is English.\n\n**Reject.** Haiku\u2019s 5% parse-fail gate: this corpus has 0 true misses, but the owner asked for the language, not a regex repair. Token saving is still not the goal. Pre-banning haiku/qwen/gemma stays `[hypothesis]`.\n\n**Amended lock.** Store `text`=English, `d8`=raw in `.state.json` only. Spec header `D8v0`. Keep-rate and negation checks on payload spans. Frozen prefix English under A1; D8 only in the unfrozen tail for lang-on members. Drop `lang` if keep-rate &lt; 100%, fallback &gt; 20%, or live A/B raises net tokens with no protocol gain.\n\n**Settled:** (a), English payloads, plain-code decoder, codec in dtv8, `lang` off, b0 first.  \n**Open:** live tokenizer counts; whether members can emit valid `D8v0` from the spec alone.\n\n**Changed:** none. **Ran:** `_tokens`/`_has`, 77-turn regex replay, `metrics.reply_bytes` on this session. **Recommendation:** Lead accept this amendment; next step is b0 only, `lang` still off.",
+   "round": 2,
+   "pin": true,
+   "human": false,
+   "time": "2026-12-27T16:33:06"
+  },
+  {
+   "speaker": "haiku",
+   "kind": "msg",
+   "text": "Bash is disabled in this session, so I could not execute any code. Everything below is checked by Grep, Read and regex reading, and the claims about `_tokens` output are not run.\n\nVERIFIED: [grok] 77 member `kind=msg` turns in `debate/result-*.json`: 89 `\"kind\": \"msg\"` lines minus 12 `\"speaker\": \"Lead\"` lines = 77 (Grep counts over the 10 result files, including `result-20261226-dtv7-design.json` and `design2.json`).\n\nVERIFIED: [grok-4.6] 0 `DISSENT` and 0 `VOTE:` in `debate/result-*.json` (case-sensitive Grep). The only `CONVERGED` hits are `result-20261226-dtv7-design2.json:70` (`CONVERGED: NO`, context not read), and `result-20261227-dtv7-b7.json:52` and `:124` (`CONVERGED: YES`). I read b7:52 and b7:124: both are prose inside opus and sonnet review texts, not verdict lines, so \"code talk\" holds for those two.\n\nVERIFIED: [grok-4.6] `compact._tokens` does not union `_NEG_RE`: `dtv7/compact.py:57-61` uses `_CITE_RE`, `_CLAIM_NUM_RE`, `_NUM_RE` and `_TAG_RE` only. `_NEG_RE` is used at `compact.py:75` and `:80`.\n\nVERIFIED: [opus] `D8/0` leaks a `0` into `_tokens`: `dtv7/compact.py:44` `_NUM_RE = (?<![\\w.])\\d+...(?![\\w])`. The `0` after `/` is not preceded by `\\w` or `.`, so it matches, and `_tokens` includes `_NUM_RE` at `compact.py:59`. This is by regex reading only; `_tokens` was not executed. `D8v0` would not match, because `v` is `\\w`.\n\nVERIFIED: [haiku] (correction to [sonnet]) `c1` does not leak a number token: in `c1` the `1` is preceded by `c`, a `\\w` character, so `compact.py:44` does not match it. Also by regex reading only.\n\nVERIFIED: [opus] `CONVERGED no` (no colon) is not caught by dissent detection: `dtv7/adaptive.py:16` `DISSENT_RE` requires `CONVERGED:\\s*NO` (with a colon), and `api.py:28` `_CONVERGED_RE` requires `CONVERGED\\s*:\\s*YES`. Both regex readings.\n\nUNCHECKED: [sonnet] median 2931 bytes per member turn and \"about 13% glue\": I could not compute a median with no shell, and the result JSON stores each turn's text on one long line that Grep omits. [grok] reported the figure, but no command output for it appears in the debate.\n\nUNCHECKED: [sonnet] grok's spec sketch \"about 1079 bytes\": not in any file I can read as a single measurable object. The sketch exists only in the debate text, so the byte count is unverified.\n\nUNCHECKED: [haiku] \"token saving under 15%\", \"frame-validity under 90%\", \"5% of VOTE/DISSENT/CONVERGED turns\"; [opus] \"fallback rate above 20%\"; [sonnet] \"15%\" and \"N\u226510 briefs\": these are proposed decision thresholds, not factual claims, so no file can verify them. Note what the corpus shows for the 5% baseline: 0 `VOTE:` lines, 0 `DISSENT` and 0 `CONVERGED: YES` verdict lines in the member turns. Under a 5% rule, the observed parse-failure rate is therefore 0 of 0 real verdicts, so the gate would not trigger on this corpus. That is a consequence of the corpus, not a fact about the threshold.\n\nUNCHECKED: [sonnet] \"sonnet's N\u226510 decision rule\" and the recommendation to gate on a replay: judgment, not a checkable fact.\n\nSummary for the leader: the regex and count claims that matter for the design hold up by reading (the `D8/0` header leak, the missing `_NEG_RE` in the keep-rate, and the 77-turn count). The byte-size figures (median 2931, spec 1079, 13% glue) are the main gap. Someone with shell access should run them with `compact._tokens` and a `len(text.encode())` pass before the consensus cites them.",
+   "round": 2,
+   "pin": true,
+   "human": false,
+   "time": "2026-12-27T16:33:55"
+  },
+  {
+   "speaker": "opus",
+   "kind": "consensus",
+   "text": "# dtv8-language synthesis (design only; no files changed)\n\n**My own checks while writing this** (Read/Grep, read-only):\n- `dtv7/compact.py:44`: `_NUM_RE = (?<![\\w.])\\d+\u2026`\n- `compact.py:57-61`: `_tokens` combines cites, claim-numbers, numbers and tags. It does **not** include `_NEG_RE`, which is used only at `:75`, `:80`.\n- `compact.py:92`: `_key` hashes `entry[\"text\"]`.\n- `adaptive.py:16-17`: `DISSENT_RE` / `CONVERGED_RE` need the colon. `DISSENT_RE` is `(?im)`, so a lowercase \"dissent\" also matches.\n- `adaptive.py:32,55` read `e[\"text\"]`.\n- `api.py:28` (second CONVERGED regex), read at `api.py:278`.\n- `sdk.py:29` `VOTE_RE`.\n- `prefix.py:3-5`: A1 says everything before the identity block is byte-identical for every member.\n\n## 1. Done so far\n\n- **Code or config built:** nothing (design-only step). The only uncommitted file is `debate/dtv8-language-brief.md`.\n- **Computed by [grok]** (commands described in grok's round-2 turn; output not re-run by anyone else):\n  - `_tokens(\"D8/0\\nCLAIM c1 | x\\nEND\") == {'0'}`\n  - `_tokens(\"D8v0\\nCLAIM c1 | x\\nEND\") == set()`\n  - `_tokens(\"CLAIM c1 | x\") == set()`\n  - Replay of the 77 past `kind=msg` turns: `CONVERGED_RE` 0 hits, `VOTE_RE` 0, near-misses (`CONVERGED YES` without colon, `I dissent`) 0. `DISSENT_RE` hit 2 of 77, and both were false positives: a quoted `` `CONVERGED: NO` `` and a lowercase \"dissent\".\n  - `metrics.reply_bytes` counted grok-4.6's round-1 turn as about 898 bytes (895 in round 1) because of `###` lines (`metrics.py:27`). The state text is 5482 bytes.\n  - Round 1, sample frames vs English: 148/153, 115/109 and 106/101 bytes. The language form is not reliably shorter.\n  - Median member turn about 2931 bytes; about 30.9% of bytes are evidence tokens; about 13.3% are glue words.\n  - Spec sketch about 1079 bytes.\n- **Checked by [haiku]** (Grep and regex reading, no shell): the 77-turn count; 0 `DISSENT` and 0 `VOTE:` in the result files; the `D8/0` leak; `c1` does not leak; `_NEG_RE` is missing from `_tokens`.\n- **Literature fetched by [grok]:**\n  - CIPHER: Pham et al., ICLR 2024, arXiv:2310.06272. Uses an embedding channel, so it is ruled out by constraint 1.\n  - S\u00b2-MAD: Zeng et al., NAACL 2025, arXiv:2502.04790. About skipping redundant speakers, not a language.\n  - AutoForm: Chen et al., arXiv:2402.18439. Up to 72.7% fewer tokens on QA, not on turns like ours.\n  - CRISP: Wang et al., 2026. Token saving given as 43% in one source and 79% in another, no arXiv id, so **[unverified]**.\n\n## 2. Established\n\n| Claim | Support | Checked by |\n|---|---|---|\n| Option (a): a fixed, hand-designed, versioned grammar. Reject (b) team-invented and (c) per-run evolution (no deterministic decoder, so a hidden-channel risk). | Design argument, unanimous | all |\n| Payloads stay plain English. Cites, numbers, tags and negations are copied verbatim. Plain-code decoder; no LLM translator. | Unanimous; opus dropped his closed-glossary idea in round 2 | all |\n| `entry[\"text\"]` must stay **English**. Raw goes in a new `entry[\"d8\"]`. | Readers of `text`: `adaptive.py:32,55`, `api.py:278,583,593`, `sdk.py:155,234`, `evidence.py:92`, `compact.py:92,116,119`. A raw `CONVERGED no` would slip past `adaptive.py:16`. | opus found it; deepseek and grok-4.6 listed the readers; grok accepted. Opus's \"19 hits\" overcounted (deepseek). |\n| A header `D8/0` breaks a 100% keep-rate. `D8v0` does not. | `compact.py:44` plus grok's run | opus, deepseek, haiku, grok |\n| The keep-rate must compare **payload spans only**, and must count `_NEG_RE` separately. | Template words and the header pollute full-text comparison; `_tokens` lacks `_NEG_RE` (`compact.py:57-61`) | sonnet, deepseek, grok-4.6, haiku |\n| The frozen history stays English, so D8 can only appear in the unfrozen tail. | `prefix.py:3-5`; frozen chunks are rendered from `e['text']` (`prefix.py:47`) | grok-4.6; confirmed by my read |\n| Measure on the API side (`.state.json` stats / `kind=call`), not with `metrics.reply_bytes`. | `metrics.py:27` heading bug, shown by grok's 898 vs 5482 | deepseek, grok |\n| Saving tokens is **not** the main purpose. | Sample bytes; sonnet's bound below | opus, grok, sonnet, deepseek (grok-4.6 had argued it was primary in round 1) |\n| Today's regexes do not miss verdicts in this corpus. | Replay result: 0 misses | grok (run), haiku (Grep) |\n\n**Arithmetic bound (sonnet), resting on grok's numbers that nobody else re-ran:** at most about 13% glue \u00d7 2931 bytes \u2248 380 bytes saved per turn, against a spec of about 1079 bytes in every prompt for vendors without a prompt cache. For grok, deepseek and qwen the language most likely **costs** tokens. **[hypothesis until live counts]**\n\n## 3. Disputed\n\n1. **Should b1 be built at all, and what gates it?**\n   - **Build anyway** (grok): the owner asked for a language, not a regex repair, so a 0% miss rate does not cancel the request.\n   - **Gate it** (haiku: 5% parse-failure rate; grok-4.6: near-miss rate; sonnet: a replay that measures bytes; deepseek: build only if real parse failures exist): with no token win and no parse failures, the feature fixes nothing measurable.\n   - **Steelman, build side:** structured frames could make future votes and early stop more robust, and the owner's request is a goal in itself.\n   - **Steelman, gate side:** the measured baseline is 0 misses in 0 real verdicts, so any gain cannot be measured on this corpus.\n   - **What settles it:** only the Lead's intent (question A below). No measurement can.\n2. **Where raw D8 is shown.**\n   - Visible fenced `d8` block in the `.md` (opus and grok, round 1): the owner sees exactly what was sent, which is the strongest guard against a hidden channel.\n   - `.state.json` only (grok-4.6, grok round 2): keeps the `.md` format and byte metrics clean.\n   - Lead question B.\n3. **Weak models.** deepseek wants them off by default (qwen, haiku, gemma). grok and grok-4.6 say not to pre-ban them, because the failure rate is **[hypothesis]**. A fake test cannot settle this; per-member fallback rates from b6 would.\n4. **Drop thresholds.** Proposed values: net saving under 10% / 15% / 0%; fallback above 5% / 20% / 30% (deepseek, sonnet/haiku, opus/grok, grok-4.6). These are judgment calls, not facts. Everyone agrees on a 100% keep-rate.\n5. **Rule 2 (sharedlib).**\n   - Opus, sonnet and haiku: yes eventually, after a measured win.\n   - deepseek, grok-4.6 and grok: only when a second project needs it.\n   - Both camps agree it stays in dtv8 now, so the only open point is the trigger for moving it.\n\n## 4. Plan (each step is one team run; dtv7 untouched)\n\n0. **b0.** Copy released dtv7 to `~/swhouse/projects/dtv8`. Create its own `~/.config/dtv8`, seeded read-only (the brief says from dtv4; grok proposed from dtv7, so confirm which). No key copy, `lang` off. Success: `python3 -m unittest discover -s tests` passes in dtv8, and `dtv8 bench --mode dry` exits 0.\n1. **b0.5, replay gate, no AI calls.** Encode the 77 past turns into D8 by script. Report bytes and estimated tokens per turn, including spec cost per vendor. Report the near-miss count. Output a report in `debate/`. Success: numbers backed by commands, so the Lead can decide on b1 with data.\n2. **b1.** `dtv8/lang.py`: parse, validate, decode, and a keep-rate check on payload spans plus a `_NEG_RE` count. Header `D8v0`, one frame per line, no newlines inside payloads.\n   - `tests/test_lang.py` must cover: header leak; `c1` does not leak; payload containing `\\nEND` (injection); dropped `not` gets rejected; `CONVERGED no` decodes so that `adaptive.py:16` matches; `VOTE` decodes to `VOTE:` (`sdk.py:29`); the template does not add `_NEG_RE` or `DISSENT` words.\n3. **b2.** `lang: false` config key and `--lang` flag. Spec goes into the shared prefix only when `lang` is on. Test: with `lang` off, prompts are byte-identical to dtv7.\n4. **b3.** `_call_once` gate: `text` = English, `d8` = raw, one English retry, opt-out after 2 fallbacks, `quality.jsonl` `kind=lang_fallback`. Mixed-room fake test: prompt assembly uses `d8`, else `text`.\n5. **b4.** Checkers on `text`. Compaction stays on, since `text` is English. A test shows dissent, early stop and fact-check work unchanged.\n6. **b5.** Fake A/B fixtures. Fallback retries count as cost. RELEASED only after tests pass, the strict review says PASS, and the dry bench exits 0.\n7. **b6.** Live A/B, 3 paired runs. The Lead decides keep or drop. Rule 2 is revisited only if kept.\n\n## 5. Risks and unknowns\n\n- Whether members can produce valid D8 from the spec alone: unknown for every vendor.\n- Grok's medians (2931 bytes, 13% glue) and the 1079-byte spec were run by one member only, with no output posted in the debate, so they count as **[unverified]**.\n- Bytes/4 as a token proxy is a **[hypothesis]**. Only Claude's usage fields are real counts.\n- **Faithfulness gap.** The decoder proves the frames parse and the evidence atoms survive. It cannot prove that the opcode matches what the member meant (for example AGREE vs OBJECT). The compactor has the same blind spot when negation counts are equal.\n- Because `DISSENT_RE` is case-insensitive (`adaptive.py:16`), a payload that merely mentions \"dissent\" marks the member as a dissenter. This happens today too; D8 does not fix it.\n- Under A1 only the unfrozen tail carries D8, so any token benefit shrinks over a long run.\n\n## 6. Questions for the Lead\n\nA. **What does \"invented language\" have to mean for you?** The team's design is English payloads in typed ASCII frames: closer to a protocol than a new language. It is auditable and safe, but on current evidence it saves no tokens and fixes no parse failures. Is that what you want? Or do you want something more language-like that saves no tokens but reads less like English, which raises the risk of a hidden channel? Your answer also decides whether b0.5 gates b1.\n\nB. **Where should raw D8 be shown:** a visible fenced block in each session `.md`, or only in `.state.json` plus a view command?\n\nC. **Drop thresholds:** pick the fallback ceiling (5% / 20% / 30%) and the minimum net token change (\u22650% or \u226510%) for b6.\n\n**Rule 2 answer for this step:** the codec stays in dtv8. Moving it to sharedlib is decided after b6.",
+   "round": 2,
+   "pin": true,
+   "human": false,
+   "time": "2026-12-27T16:37:07"
+  }
+ ],
+ "votes": null,
+ "tally": null,
+ "winner": null,
+ "error": null,
+ "preflight": {
+  "ok": true,
+  "ready_members": [
+   "opus",
+   "sonnet",
+   "haiku",
+   "fable",
+   "qwen",
+   "deepseek",
+   "grok",
+   "grok-4.6"
+  ],
+  "paused_members": {
+   "gemini": "Dec 31 22:50",
+   "gemini-hydrogen": "Dec 31 22:50",
+   "gemini-carbon": "Dec 31 22:50"
+  },
+  "paused_accounts": {
+   "google": 1798775454.133013
+  },
+  "leader": "grok",
+  "primary_leader": "grok",
+  "builder": null,
+  "reviewers": [
+   "opus",
+   "sonnet",
+   "haiku",
+   "fable",
+   "deepseek",
+   "grok",
+   "grok-4.6"
+  ],
+  "warnings": [
+   "Out of usage (skipped): google until Dec 31 22:50."
+  ],
+  "blocking": [],
+  "earliest_reset_ts": 1798775454.133013,
+  "required_missing": [],
+  "earliest_reset_iso": "2026-12-31T22:50:54"
+ },
+ "pretest_ok": null,
+ "factcheck": {
+  "verified": [
+   "[grok] 77 member `kind=msg` turns in `debate/result-*.json`: 89 `\"kind\": \"msg\"` lines minus 12 `\"speaker\": \"Lead\"` lines = 77 (Grep counts over the 10 result files, including `result-20261226-dtv7-design.json` and `design2.json`).",
+   "[grok-4.6] 0 `DISSENT` and 0 `VOTE:` in `debate/result-*.json` (case-sensitive Grep). The only `CONVERGED` hits are `result-20261226-dtv7-design2.json:70` (`CONVERGED: NO`, context not read), and `result-20261227-dtv7-b7.json:52` and `:124` (`CONVERGED: YES`). I read b7:52 and b7:124: both are prose inside opus and sonnet review texts, not verdict lines, so \"code talk\" holds for those two.",
+   "[grok-4.6] `compact._tokens` does not union `_NEG_RE`: `dtv7/compact.py:57-61` uses `_CITE_RE`, `_CLAIM_NUM_RE`, `_NUM_RE` and `_TAG_RE` only. `_NEG_RE` is used at `compact.py:75` and `:80`.",
+   "[opus] `D8/0` leaks a `0` into `_tokens`: `dtv7/compact.py:44` `_NUM_RE = (?<![\\w.])\\d+...(?![\\w])`. The `0` after `/` is not preceded by `\\w` or `.`, so it matches, and `_tokens` includes `_NUM_RE` at `compact.py:59`. This is by regex reading only; `_tokens` was not executed. `D8v0` would not match, because `v` is `\\w`.",
+   "[haiku] (correction to [sonnet]) `c1` does not leak a number token: in `c1` the `1` is preceded by `c`, a `\\w` character, so `compact.py:44` does not match it. Also by regex reading only.",
+   "[opus] `CONVERGED no` (no colon) is not caught by dissent detection: `dtv7/adaptive.py:16` `DISSENT_RE` requires `CONVERGED:\\s*NO` (with a colon), and `api.py:28` `_CONVERGED_RE` requires `CONVERGED\\s*:\\s*YES`. Both regex readings."
+  ],
+  "refuted": [],
+  "unchecked": [
+   "[sonnet] median 2931 bytes per member turn and \"about 13% glue\": I could not compute a median with no shell, and the result JSON stores each turn's text on one long line that Grep omits. [grok] reported the figure, but no command output for it appears in the debate.",
+   "[sonnet] grok's spec sketch \"about 1079 bytes\": not in any file I can read as a single measurable object. The sketch exists only in the debate text, so the byte count is unverified.",
+   "[haiku] \"token saving under 15%\", \"frame-validity under 90%\", \"5% of VOTE/DISSENT/CONVERGED turns\"; [opus] \"fallback rate above 20%\"; [sonnet] \"15%\" and \"N\u226510 briefs\": these are proposed decision thresholds, not factual claims, so no file can verify them. Note what the corpus shows for the 5% baseline: 0 `VOTE:` lines, 0 `DISSENT` and 0 `CONVERGED: YES` verdict lines in the member turns. Under a 5% rule, the observed parse-failure rate is therefore 0 of 0 real verdicts, so the gate would not trigger on this corpus. That is a consequence of the corpus, not a fact about the threshold.",
+   "[sonnet] \"sonnet's N\u226510 decision rule\" and the recommendation to gate on a replay: judgment, not a checkable fact."
+  ],
+  "verified_count": 6,
+  "refuted_count": 0,
+  "unchecked_count": 4,
+  "checker": "haiku",
+  "member_verdicts": {
+   "grok": {
+    "verified": 1,
+    "refuted": 0
+   },
+   "opus": {
+    "verified": 2,
+    "refuted": 0
+   },
+   "haiku": {
+    "verified": 1,
+    "refuted": 0
+   },
+   "sonnet": {
+    "verified": 1,
+    "refuted": 0
+   }
+  }
+ },
+ "evidence_summary": {
+  "sonnet": {
+   "total_claims": 4,
+   "cited_claims": 1,
+   "uncited_claims": [
+    "- Decision rule I'd set: run the same brief in English and in the language for N\u226510 briefs. Compare total tokens per consensus (spec included), citation keep-rate, and Lead-rated q",
+    "**Recommendation:** A frozen, hand-designed protocol (a). Typed structural fields, verbatim English free text and evidence. A deterministic decoder. Per-member auto opt-out. Gate t",
+    "3. **The spec bytes for non-caching vendors.** grok's own sketch is about 1079 bytes. Established facts show the median turn is 2931 bytes, with about 13% glue. So saving is at mos"
+   ],
+   "grounded_ratio": 0.25
+  },
+  "haiku": {
+   "total_claims": 6,
+   "cited_claims": 3,
+   "uncited_claims": [
+    "**Drop criteria (proposed):** token saving under 15% per turn on real transcripts, or any loss in cite keep-rate, or a frame-validity rate under 90% for a member (haiku, qwen, gemm",
+    "3. Build b1 only if the baseline failure rate is above a threshold set in advance (I suggest 5% of VOTE/DISSENT/CONVERGED turns). Otherwise stop after b0.",
+    "UNCHECKED: [sonnet] median 2931 bytes per member turn and \"about 13% glue\": I could not compute a median with no shell, and the result JSON stores each turn's text on one long line"
+   ],
+   "grounded_ratio": 0.5
+  },
+  "opus": {
+   "total_claims": 5,
+   "cited_claims": 4,
+   "uncited_claims": [
+    "- the fallback rate is above 20% for any member we keep using;"
+   ],
+   "grounded_ratio": 0.8
+  },
+  "deepseek": {
+   "total_claims": 3,
+   "cited_claims": 3,
+   "uncited_claims": [],
+   "grounded_ratio": 1.0
+  },
+  "grok-4.6": {
+   "total_claims": 4,
+   "cited_claims": 4,
+   "uncited_claims": [],
+   "grounded_ratio": 1.0
+  },
+  "grok": {
+   "total_claims": 11,
+   "cited_claims": 11,
+   "uncited_claims": [],
+   "grounded_ratio": 1.0
+  }
+ },
+ "effort_plan": null,
+ "quality_record": {
+  "kind": "session",
+  "timestamp": "2026-12-27T16:37:07",
+  "session": "20261227-162230",
+  "project": "~/swhouse/projects/dtv7",
+  "effort": "full",
+  "builder": null,
+  "reviewer": null,
+  "participants": [
+   "deepseek",
+   "grok",
+   "grok-4.6",
+   "haiku",
+   "opus",
+   "sonnet"
+  ],
+  "built": null,
+  "tests_ok": null,
+  "verdict": null,
+  "fix_loops_used": 0,
+  "first_try_pass": null,
+  "exit_code": 0,
+  "evidence": {
+   "sonnet": {
+    "total_claims": 4,
+    "cited_claims": 1,
+    "uncited_claims": [
+     "- Decision rule I'd set: run the same brief in English and in the language for N\u226510 briefs. Compare total tokens per consensus (spec included), citation keep-rate, and Lead-rated q",
+     "**Recommendation:** A frozen, hand-designed protocol (a). Typed structural fields, verbatim English free text and evidence. A deterministic decoder. Per-member auto opt-out. Gate t",
+     "3. **The spec bytes for non-caching vendors.** grok's own sketch is about 1079 bytes. Established facts show the median turn is 2931 bytes, with about 13% glue. So saving is at mos"
+    ],
+    "grounded_ratio": 0.25
+   },
+   "haiku": {
+    "total_claims": 6,
+    "cited_claims": 3,
+    "uncited_claims": [
+     "**Drop criteria (proposed):** token saving under 15% per turn on real transcripts, or any loss in cite keep-rate, or a frame-validity rate under 90% for a member (haiku, qwen, gemm",
+     "3. Build b1 only if the baseline failure rate is above a threshold set in advance (I suggest 5% of VOTE/DISSENT/CONVERGED turns). Otherwise stop after b0.",
+     "UNCHECKED: [sonnet] median 2931 bytes per member turn and \"about 13% glue\": I could not compute a median with no shell, and the result JSON stores each turn's text on one long line"
+    ],
+    "grounded_ratio": 0.5
+   },
+   "opus": {
+    "total_claims": 5,
+    "cited_claims": 4,
+    "uncited_claims": [
+     "- the fallback rate is above 20% for any member we keep using;"
+    ],
+    "grounded_ratio": 0.8
+   },
+   "deepseek": {
+    "total_claims": 3,
+    "cited_claims": 3,
+    "uncited_claims": [],
+    "grounded_ratio": 1.0
+   },
+   "grok-4.6": {
+    "total_claims": 4,
+    "cited_claims": 4,
+    "uncited_claims": [],
+    "grounded_ratio": 1.0
+   },
+   "grok": {
+    "total_claims": 11,
+    "cited_claims": 11,
+    "uncited_claims": [],
+    "grounded_ratio": 1.0
+   }
+  },
+  "factcheck": {
+   "grok": {
+    "verified": 1,
+    "refuted": 0
+   },
+   "opus": {
+    "verified": 2,
+    "refuted": 0
+   },
+   "haiku": {
+    "verified": 1,
+    "refuted": 0
+   },
+   "sonnet": {
+    "verified": 1,
+    "refuted": 0
+   }
+  },
+  "latency": {
+   "sonnet": [
+    16.26,
+    14.89
+   ],
+   "haiku": [
+    20.51,
+    15.1,
+    49.11
+   ],
+   "opus": [
+    48.2,
+    27.55,
+    64.54
+   ],
+   "deepseek": [
+    73.44,
+    63.41
+   ],
+   "grok-4.6": [
+    115.84,
+    102.5
+   ],
+   "grok": [
+    193.8,
+    101.45
+   ]
+  }
+ }
+}
