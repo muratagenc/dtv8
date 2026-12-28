@@ -1,0 +1,59 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "grok",
+  "label": "Grok 4.7 (CLI)",
+  "kind": "cli",
+  "type": "cli",
+  "enabled": true,
+  "debate_cmd": [
+    "grok",
+    "--model",
+    "grok-4.7",
+    "--no-leader",
+    "--no-memory",
+    "--no-subagents",
+    "--output-format",
+    "plain",
+    "--cwd",
+    "{project}",
+    "--permission-mode",
+    "dontAsk",
+    "--tools",
+    "Read,Grep,Glob,WebSearch,WebFetch",
+    "--max-turns",
+    "8"
+  ],
+  "build_cmd": [
+    "grok",
+    "--model",
+    "grok-4.7",
+    "--no-leader",
+    "--no-memory",
+    "--no-subagents",
+    "--output-format",
+    "plain",
+    "--cwd",
+    "{project}",
+    "--permission-mode",
+    "acceptEdits",
+    "--tools",
+    "Read,Edit,Write,Grep,Glob,Bash,WebSearch,WebFetch",
+    "--max-turns",
+    "20"
+  ],
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 1800
+  },
+  "flags": {
+    "hands_on": true
+  },
+  "ui": {
+    "color": 214
+  },
+  "install": "Grok CLI, then `grok login`"
+}

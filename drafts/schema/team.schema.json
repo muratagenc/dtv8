@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DTV 8 team file (DRAFT 0.1)",
+  "type": "object",
+  "required": ["leader", "members"],
+  "properties": {
+    "format": {"type": "string"},
+    "leader": {"type": "string"},
+    "leader_backups": {"type": "array", "items": {"type": "string"}},
+    "required_members": {"type": "array", "items": {"type": "string"}},
+    "roster_name": {"type": "string"},
+    "rules": {"type": "object", "properties": {"no_team_if_local_only": {"const": true},
+      "standby_never_leads": {"const": true}, "pause_when_member_out": {"type": "boolean"}}},
+    "members": {"type": "array", "items": {"type": "object", "required": ["model", "role", "in_team"], "properties": {
+      "model": {"type": "string"}, "role": {"type": "string"}, "in_team": {"type": "boolean"},
+      "standby": {"type": "boolean"}, "extra_role_text": {"type": "string"}}}}
+  }
+}

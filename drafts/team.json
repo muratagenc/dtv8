@@ -1,0 +1,163 @@
+{
+  "$schema": "schema/team.schema.json",
+  "format": "dtv8-team/0.1-draft",
+  "leader": "grok",
+  "leader_backups": [
+    "opus",
+    "sonnet",
+    "gemini",
+    "qwen"
+  ],
+  "required_members": [
+    "grok",
+    "grok-4.6"
+  ],
+  "roster_name": "grok-claude-gemini-qwen",
+  "rules": {
+    "no_team_if_local_only": true,
+    "standby_never_leads": true,
+    "pause_when_member_out": true
+  },
+  "members": [
+    {
+      "model": "opus",
+      "role": "senior-reviewer",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "sonnet",
+      "role": "critic",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "haiku",
+      "role": "fast-checker",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "fable",
+      "role": "second-opinion",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "claude-code-1",
+      "role": "test-first-engineer",
+      "in_team": false,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "claude-code-2",
+      "role": "research-design",
+      "in_team": false,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "gemini",
+      "role": "full-member",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "qwen",
+      "role": "local-reviewer",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "chatgpt",
+      "role": "outside-critic",
+      "in_team": false,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "chatgpt-web",
+      "role": "outside-critic",
+      "in_team": false,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "deepseek",
+      "role": "second-outside-critic",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "kimi",
+      "role": "third-outside-critic",
+      "in_team": false,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "qwen-web",
+      "role": "code-reviewer",
+      "in_team": false,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "mistral",
+      "role": "plain-language-checker",
+      "in_team": false,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "gemma",
+      "role": "standby-local-reviewer",
+      "in_team": false,
+      "standby": true,
+      "extra_role_text": ""
+    },
+    {
+      "model": "gemini-hydrogen",
+      "role": "second-outside-critic",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "gemini-carbon",
+      "role": "code-reviewer",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "grok",
+      "role": "leader",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "grok-web",
+      "role": "outside-critic-web",
+      "in_team": false,
+      "standby": false,
+      "extra_role_text": ""
+    },
+    {
+      "model": "grok-4.6",
+      "role": "leader",
+      "in_team": true,
+      "standby": false,
+      "extra_role_text": ""
+    }
+  ]
+}

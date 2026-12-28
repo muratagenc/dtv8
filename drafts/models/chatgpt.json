@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "chatgpt",
+  "label": "ChatGPT (Codex)",
+  "kind": "cli",
+  "type": "cli",
+  "enabled": false,
+  "debate_cmd": [
+    "codex",
+    "exec",
+    "--skip-git-repo-check",
+    "--sandbox",
+    "read-only",
+    "-"
+  ],
+  "build_cmd": [
+    "codex",
+    "exec",
+    "--skip-git-repo-check",
+    "--sandbox",
+    "workspace-write",
+    "-"
+  ],
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 900
+  },
+  "flags": {},
+  "ui": {
+    "color": 70
+  },
+  "install": "run setup_node.sh, then `codex` once → Sign in with ChatGPT"
+}

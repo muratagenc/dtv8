@@ -466,7 +466,7 @@ def main(argv: list[str] | None = None, *, make_room=None) -> int:
     pre_home, after = _sub_home(argv)
     if after and after[0] == "gate" and not Path(after[0]).is_dir():
         return gate_main(pre_home)
-    if after and after[0] in ("metrics", "doctor", "usage", "quality", "status", "bench", "models", "evolve", "hw", "dashboard") and not Path(after[0]).is_dir():
+    if after and after[0] in ("metrics", "doctor", "usage", "quality", "status", "bench", "models", "evolve", "hw", "dashboard", "team") and not Path(after[0]).is_dir():
         sub, rest = after[0], after[1:]
         home_arg = ["--home", pre_home] if pre_home else []
         if sub == "metrics":
@@ -504,6 +504,9 @@ def main(argv: list[str] | None = None, *, make_room=None) -> int:
         if sub == "dashboard":
             from .dashboard import dashboard_main
             return dashboard_main(home_arg + rest)
+        if sub == "team":
+            from .modelfiles import team_main
+            return team_main(home_arg + rest)
         from .bench import bench_main
         return bench_main(home_arg + rest)
     args = parse_args(argv)

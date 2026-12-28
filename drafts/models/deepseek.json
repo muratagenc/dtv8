@@ -1,0 +1,36 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "deepseek",
+  "label": "DeepSeek (API)",
+  "kind": "paid-api",
+  "type": "api",
+  "enabled": true,
+  "routes": [
+    {
+      "base_url": "https://api.deepseek.com/v1",
+      "model": "deepseek-v4-pro",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "api_key_name": "DEEPSEEK_API_KEY"
+    },
+    {
+      "base_url": "https://api.deepseek.com/v1",
+      "model": "deepseek-v4-pro",
+      "api_key_env": "DEEPSEEK_API_KEY_2",
+      "api_key_name": "DEEPSEEK_API_KEY_2"
+    }
+  ],
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 240
+  },
+  "flags": {
+    "hands_on": false
+  },
+  "ui": {
+    "color": 99
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "gemini-carbon",
+  "label": "Gemini 4 Carbon (agy · free)",
+  "kind": "cli",
+  "type": "cli",
+  "enabled": true,
+  "debate_cmd": [
+    "agy",
+    "--model",
+    "gemini-4-carbon-high",
+    "--settings",
+    "{\"toolPermission\": \"strict\", \"permissions\": {\"allow\": [\"read_file(/)\"], \"deny\": [\"read_file(~/.config/sharedlib)\", \"read_file(~/.config/debating)\", \"read_file(~/.config/dtv2)\", \"read_file(~/.config/dtv3)\", \"read_file(~/.config/dtv4)\", \"read_file(~/.ssh)\", \"read_file(~/.gnupg)\"]}}",
+    "-p",
+    "{prompt}"
+  ],
+  "build_cmd": [
+    "agy",
+    "--model",
+    "gemini-4-carbon-high",
+    "--dangerously-skip-permissions",
+    "-p",
+    "{prompt}"
+  ],
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 1800,
+    "max_context_chars": 20000,
+    "max_transcript_chars": 40000
+  },
+  "flags": {
+    "hands_on": true
+  },
+  "ui": {
+    "color": 35
+  },
+  "install": "curl -fsSL https://antigravity.google/cli/install.sh | bash ; then run `agy` once"
+}

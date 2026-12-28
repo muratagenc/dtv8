@@ -1,0 +1,31 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "gemma",
+  "label": "gemma-4-26B-A4B-it-GGUF:UD-Q3_K_M (local · free)",
+  "kind": "local",
+  "type": "api",
+  "enabled": false,
+  "api": "ollama",
+  "base_url": "http://127.0.0.1:11434",
+  "model": "hf.co/unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q3_K_M",
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 2400,
+    "num_ctx": 6144,
+    "max_context_chars": 3000,
+    "max_transcript_chars": 10000
+  },
+  "flags": {
+    "hands_on": false,
+    "tools": false,
+    "think": false,
+    "background": true
+  },
+  "ui": {
+    "color": 77
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DTV 8 model file (DRAFT 0.1)",
+  "description": "One file per model. Secrets are NEVER written here: only the NAME of an env var / keys.txt entry.",
+  "type": "object",
+  "required": ["name", "label", "kind", "type", "enabled"],
+  "properties": {
+    "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$"},
+    "label": {"type": "string"},
+    "kind": {"enum": ["local", "paid-api", "cli", "web-seat"]},
+    "type": {"enum": ["cli", "api", "voice"]},
+    "enabled": {"type": "boolean"},
+    "api": {"enum": ["ollama", "openai-compatible"]},
+    "base_url": {"type": "string"},
+    "model": {"type": "string"},
+    "voice": {"type": "string", "description": "web-seat id (chat site via the Web Seats extension)"},
+    "account": {"type": "string", "description": "claude_cli account name"},
+    "debate_cmd": {"type": "array", "items": {"type": "string"}},
+    "build_cmd": {"type": "array", "items": {"type": "string"}},
+    "routes": {"type": "array", "items": {"type": "object", "required": ["base_url", "model"],
+      "properties": {"base_url": {"type": "string"}, "model": {"type": "string"},
+                     "api_key_env": {"type": "string"}, "api_key_name": {"type": "string"}}}},
+    "auth": {"type": "object", "additionalProperties": false, "properties": {
+      "api_key_env": {"type": "string"}, "username_env": {"type": "string"}, "password_env": {"type": "string"}}},
+    "limits": {"type": "object", "properties": {"timeout": {"type": "integer", "minimum": 1},
+      "num_ctx": {"type": "integer"}, "max_context_chars": {"type": "integer"}, "max_transcript_chars": {"type": "integer"}}},
+    "flags": {"type": "object", "properties": {"hands_on": {"type": "boolean"}, "tools": {"type": "boolean"},
+      "think": {"type": "boolean"}, "background": {"type": "boolean"}}},
+    "ui": {"type": "object"}, "install": {"type": "string"}, "note": {"type": "string"}, "$schema": {"type": "string"}
+  },
+  "not": {"anyOf": [{"required": ["api_key"]}, {"required": ["password"]}, {"required": ["token"]}]}
+}

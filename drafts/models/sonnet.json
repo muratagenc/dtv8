@@ -1,0 +1,47 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "sonnet",
+  "label": "Claude Sonnet 5.5",
+  "kind": "cli",
+  "type": "cli",
+  "enabled": true,
+  "debate_cmd": [
+    "claude",
+    "-p",
+    "--model",
+    "sonnet",
+    "--tools",
+    "Read,Grep,Glob,WebSearch,WebFetch",
+    "--allowedTools",
+    "WebSearch,WebFetch",
+    "--strict-mcp-config",
+    "--permission-mode",
+    "dontAsk"
+  ],
+  "build_cmd": [
+    "claude",
+    "-p",
+    "--model",
+    "sonnet",
+    "--permission-mode",
+    "acceptEdits",
+    "--allowedTools",
+    "Read,Edit,Write,Grep,Glob,Bash,WebSearch,WebFetch",
+    "--strict-mcp-config"
+  ],
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 1800
+  },
+  "flags": {
+    "hands_on": true
+  },
+  "ui": {
+    "color": 39
+  },
+  "install": "Claude Code (already installed)"
+}

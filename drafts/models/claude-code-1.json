@@ -1,0 +1,43 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "claude-code-1",
+  "label": "Claude Code #1",
+  "kind": "cli",
+  "type": "cli",
+  "enabled": false,
+  "debate_cmd": [
+    "claude",
+    "-p",
+    "--tools",
+    "Read,Grep,Glob,WebSearch,WebFetch",
+    "--allowedTools",
+    "WebSearch,WebFetch",
+    "--strict-mcp-config",
+    "--permission-mode",
+    "dontAsk"
+  ],
+  "build_cmd": [
+    "claude",
+    "-p",
+    "--permission-mode",
+    "acceptEdits",
+    "--allowedTools",
+    "Read,Edit,Write,Grep,Glob,Bash,WebSearch,WebFetch",
+    "--strict-mcp-config"
+  ],
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 1800
+  },
+  "flags": {
+    "hands_on": true
+  },
+  "ui": {
+    "color": 203
+  },
+  "install": "Claude Code (already installed)"
+}

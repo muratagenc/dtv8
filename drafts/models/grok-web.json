@@ -1,0 +1,23 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "grok-web",
+  "label": "Grok (chat site · free)",
+  "kind": "web-seat",
+  "type": "voice",
+  "enabled": false,
+  "voice": "web-grok",
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 1800
+  },
+  "flags": {
+    "hands_on": false
+  },
+  "ui": {
+    "color": 214
+  }
+}

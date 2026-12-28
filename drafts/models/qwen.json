@@ -1,0 +1,33 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "qwen",
+  "label": "Qwen 3.5 9B (local · free)",
+  "kind": "local",
+  "type": "api",
+  "enabled": true,
+  "api": "ollama",
+  "base_url": "http://127.0.0.1:11434",
+  "model": "qwen3.5:9b",
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 2400,
+    "num_ctx": 6144,
+    "max_context_chars": 3000,
+    "max_transcript_chars": 10000
+  },
+  "flags": {
+    "hands_on": false,
+    "tools": false,
+    "think": false,
+    "background": true
+  },
+  "ui": {
+    "color": 77
+  },
+  "install": "ollama pull qwen3:14b  (Ollama must be running)",
+  "note": "uses local Ollama qwen3.5:9b (shares Ollama turn lock safely with other bots)"
+}

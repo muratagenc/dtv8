@@ -1,0 +1,23 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "chatgpt-web",
+  "label": "ChatGPT (chat site)",
+  "kind": "web-seat",
+  "type": "voice",
+  "enabled": false,
+  "voice": "web-chatgpt",
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 1800
+  },
+  "flags": {
+    "hands_on": false
+  },
+  "ui": {
+    "color": 70
+  }
+}

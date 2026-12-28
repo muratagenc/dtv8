@@ -1,0 +1,42 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "gemini",
+  "label": "Gemini Helium (agy)",
+  "kind": "cli",
+  "type": "cli",
+  "enabled": true,
+  "debate_cmd": [
+    "agy",
+    "--model",
+    "gemini-helium-high",
+    "--settings",
+    "{\"toolPermission\": \"strict\", \"permissions\": {\"allow\": [\"read_file(/)\"]}}",
+    "-p",
+    "{prompt}"
+  ],
+  "build_cmd": [
+    "agy",
+    "--model",
+    "gemini-helium-high",
+    "--dangerously-skip-permissions",
+    "-p",
+    "{prompt}"
+  ],
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 1800,
+    "max_context_chars": 20000,
+    "max_transcript_chars": 40000
+  },
+  "flags": {
+    "hands_on": true
+  },
+  "ui": {
+    "color": 33
+  },
+  "install": "curl -fsSL https://antigravity.google/cli/install.sh | bash ; then run `agy` once → Google OAuth"
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "../schema/model.schema.json",
+  "name": "opus",
+  "label": "Claude Opus 5.5",
+  "kind": "cli",
+  "type": "cli",
+  "enabled": true,
+  "debate_cmd": [
+    "claude",
+    "-p",
+    "--model",
+    "opus",
+    "--tools",
+    "Read,Grep,Glob,WebSearch,WebFetch",
+    "--allowedTools",
+    "WebSearch,WebFetch",
+    "--strict-mcp-config",
+    "--permission-mode",
+    "dontAsk"
+  ],
+  "build_cmd": [
+    "claude",
+    "-p",
+    "--model",
+    "opus",
+    "--permission-mode",
+    "acceptEdits",
+    "--allowedTools",
+    "Read,Edit,Write,Grep,Glob,Bash,WebSearch,WebFetch",
+    "--strict-mcp-config"
+  ],
+  "auth": {
+    "api_key_env": "",
+    "username_env": "",
+    "password_env": ""
+  },
+  "limits": {
+    "timeout": 1800
+  },
+  "flags": {
+    "hands_on": true
+  },
+  "ui": {
+    "color": 208
+  },
+  "install": "Claude Code (already installed)"
+}

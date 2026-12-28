@@ -387,5 +387,10 @@ def load_config(home: Path) -> tuple[dict, list[str]]:
     loaded = load_keys(keys)
     if loaded:
         notes.append(f"loaded {len(loaded)} key name(s) from {keys}")
+    try:
+        from .modelfiles import apply_model_files
+        notes += apply_model_files(cfg, home)       # only when <home>/models/ exists
+    except ImportError:
+        pass
     notes += normalize(cfg)
     return cfg, notes
