@@ -48,6 +48,15 @@ SLOW_LINK_RE = re.compile(r"(?i)timed out|connection (reset|refused|aborted|clos
 PERMANENT_RE = re.compile(r"\b401\b|token_revoked|invalid[_ ]api[_ ]key|unauthori[sz]ed|authentication (?:failed|error)"
                           r"|could not run |command not found", re.I)
 
+# Probe-only (b0.1 ruling 6): auth failures, wider than PERMANENT_RE so normal turns keep their behaviour.
+AUTH_RE = re.compile(r"\b401\b|token_revoked|invalid[_ ]api[_ ]key|unauthori[sz]ed|authentication (?:failed|error)"
+                     r"|not logged in|logged out|login required|please (?:log ?in|sign ?in)|log ?in required", re.I)
+
+
+def is_auth_error(text: str) -> bool:
+    """A failed or missing login. Checked before limit text by the probe: it must never write a new cooldown."""
+    return bool(AUTH_RE.search(text or ""))
+
 
 def is_limit_error(text: str) -> bool:
     return bool(LIMIT_FAIL_RE.search(text or ""))

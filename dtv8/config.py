@@ -68,11 +68,17 @@ def agy_readonly_settings() -> str:
         "deny": [f"read_file({Path(d).expanduser()})" for d in SECRET_DIRS]}})
 
 
+def agy_probe_settings() -> str:
+    """agy probe settings: strict permissions and nothing allowed, so every tool call is auto-denied."""
+    return json.dumps({"toolPermission": "strict", "permissions": {"allow": [], "deny": []}})
+
+
 def claude_agent(model: str | None, label: str, color: int, enabled: bool = True, note: str = "") -> dict:
     m = ["--model", model] if model else []
     return {"type": "cli", "enabled": enabled, "color": color, "timeout": 1800, "label": label, "hands_on": True,
             "debate_cmd": ["claude", "-p", *m, "--tools", CL_READ, "--allowedTools", CL_READ,
                            "--strict-mcp-config", "--permission-mode", "dontAsk"],
+            "probe_cmd": ["claude", "-p", *m, "--tools", "", "--strict-mcp-config", "--permission-mode", "dontAsk"],
             "build_cmd": ["claude", "-p", *m, "--permission-mode", "acceptEdits", "--allowedTools", CL_WRITE,
                           "--strict-mcp-config"],
             "install": "Claude Code (already installed)", **({"note": note} if note else {})}
@@ -82,6 +88,7 @@ def agy_agent(model: str, label: str, color: int, enabled: bool = True) -> dict:
     return {"type": "cli", "enabled": enabled, "color": color, "timeout": 1800, "label": label, "hands_on": True,
             "max_transcript_chars": 40000, "max_context_chars": 20000,
             "debate_cmd": ["agy", "--model", model, "--settings", agy_readonly_settings(), "-p", "{prompt}"],
+            "probe_cmd": ["agy", "--model", model, "--settings", agy_probe_settings(), "-p", "{prompt}"],
             "build_cmd": ["agy", "--model", model, "--dangerously-skip-permissions", "-p", "{prompt}"],
             "install": "curl -fsSL https://antigravity.google/cli/install.sh | bash ; then run `agy` once"}
 
@@ -97,6 +104,7 @@ def grok_agent(enabled: bool = True) -> dict:
     return {"type": "cli", "enabled": enabled, "color": 214, "timeout": 1800, "label": "Grok 4.7 (CLI)",
             "hands_on": True,
             "debate_cmd": [*common, "--permission-mode", "dontAsk", "--tools", GROK_READ, "--max-turns", "8"],
+            "probe_cmd": [*common, "--permission-mode", "dontAsk", "--tools", "", "--max-turns", "1"],
             "build_cmd": [*common, "--permission-mode", "acceptEdits", "--tools", GROK_WRITE, "--max-turns", "20"],
             "install": "Grok CLI, then `grok login`",
             "role": "LEADER. Weigh the local reviewer's points, decide, implement, and run the checks. "
@@ -336,7 +344,21 @@ def normalize_agent(name: str, a: dict) -> list[str]:
             i = _settings_index(cmd)
             cmd[i] = harden_agy_settings(cmd[i])       # unparseable settings -> the full safe default
             notes.append(f"{name}: agy talk turns hardened with deny rules for every key folder (canary-verified)")
+    notes += _backfill_probe_cmd(name, a)
     return notes
+
+
+def _backfill_probe_cmd(name: str, a: dict) -> list[str]:
+    """b0.1 ruling 8: an older/seeded config has no probe_cmd, so a probe would run with the talk turn's workspace
+    tools. Copy the tool-free template in memory (same executable only), keeping this agent's own --model."""
+    dcmd, tpl = a.get("debate_cmd"), (TEAM.get(name) or {}).get("probe_cmd")
+    if a.get("probe_cmd") or not isinstance(dcmd, list) or not dcmd or not tpl or Path(dcmd[0]).name != Path(tpl[0]).name:
+        return []
+    cmd = list(tpl)
+    if "--model" in dcmd and "--model" in cmd and dcmd.index("--model") + 1 < len(dcmd):
+        cmd[cmd.index("--model") + 1] = dcmd[dcmd.index("--model") + 1]
+    a["probe_cmd"] = cmd
+    return [f"{name}: probes get a tool-free probe_cmd (none in the config)"]
 
 
 def normalize(cfg: dict) -> list[str]:

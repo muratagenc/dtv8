@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import quality
-from .limits import is_limit_error, is_permanent_error, parse_limit_reset
+from .limits import SHORT_REPLY, is_auth_error, is_limit_error, is_permanent_error, parse_limit_reset
 from .runner import account_of, call_probe, call_timeout
 
 DEFAULTS = {"probe_paused": True, "probe_interval": 600, "probe_cap": 6, "probe_max_tokens": 16, "probe_timeout": 30,
@@ -112,11 +112,11 @@ class Prober:
         if not err:
             if not (text or "").strip():
                 err = "empty reply"
-            elif is_limit_error(text):
-                err = text.strip()
+            elif is_limit_error(text) or is_auth_error(text) or (len(text.strip()) < SHORT_REPLY and is_permanent_error(text)):
+                err = text.strip()          # a CLI that prints "401 unauthorized" / a limit with exit 0 is no answer
         if not err:
             res.update(outcome="ok", reason="answered")
-        elif is_limit_error(err):
+        elif is_limit_error(err) and not is_auth_error(err):
             reset = parse_limit_reset(err, now=dt.datetime.fromtimestamp(self.now()), cooldown_seconds=self.cfg.get("limit_cooldown", 1800))
             new = reset.ts
             # No parseable time (cooldown fallback) must never shorten a pause that is still running.
@@ -125,8 +125,8 @@ class Prober:
             res.update(outcome="limit", reason=err[:200], until=new)
             if self.usage is not None:
                 self.usage.mark_out(acct, new, reason=err[:200], source=reset.source, force=True,
-                                    paused_by=prefer or "")
-        elif is_permanent_error(err):                   # 401 / revoked token: pause kept, counts toward the cap, never
+                                    paused_by=member)
+        elif is_auth_error(err) or is_permanent_error(err):   # 401 / revoked token: pause kept, counts toward the cap, never
             res.update(outcome="permanent", reason=err[:200])   # benched (a re-login is picked up by a later probe)
             self.bad.setdefault(acct, set()).add(member)
         else:

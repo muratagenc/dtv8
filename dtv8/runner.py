@@ -257,14 +257,15 @@ def _cap_utf8(text: str, max_bytes: int = 120_000) -> str:
 
 
 def build_command(a: dict, prompt: str, can_write: bool, cwd: Path, read_dirs=()) -> tuple[list[str], str | None]:
-    cmd = list(a["build_cmd"] if can_write else a["debate_cmd"])
+    probing = bool(call_probe.get())
+    cmd = list(a["build_cmd"] if can_write else (a.get("probe_cmd") if probing and a.get("probe_cmd") else a["debate_cmd"]))
     proj = json.dumps(str(cwd))[1:-1]
     cmd = [x.replace("{project}", proj) for x in cmd]          # before {prompt}: the prompt text stays untouched
     if Path(cmd[0]).name == "claude" and not any(x == "--output-format" or x.startswith("--output-format=")
                                                  for x in cmd):
         cmd += ["--output-format", "json"]         # b2 §1a: per-call usage; live configs lack it (config.py:364)
-    if Path(cmd[0]).name == "claude" and not can_write:
-        for d in read_dirs:
+    if Path(cmd[0]).name == "claude" and not can_write and not probing:
+        for d in read_dirs:     # a probe never gets extra directories
             p = Path(d).expanduser()
             if p.is_dir() and ".config" not in p.parts:
                 cmd += ["--add-dir", str(p)]

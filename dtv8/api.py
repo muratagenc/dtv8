@@ -636,6 +636,7 @@ def restore_room(room, state: dict) -> None:
         room.paused = {k: float(v) for k, v in (state.get("paused") or {}).items()}
     else:   # b0.1: the live memory wins: a pause cleared by probe/clear stays cleared, post-crash pauses/reset times kept
         room.paused = {k: float(r["until"]) for k, r in _live.items()}
+        room.paused_by.update({k: str(r["paused_by"]) for k, r in _live.items() if r.get("paused_by")})
     room.benched = dict(state.get("benched") or {})
     room.outcomes = dict(state.get("outcomes") or {})
     room.stats = {k: dict(v) for k, v in (state.get("stats") or {}).items()}

@@ -288,6 +288,59 @@ class ProbeCapAndErrors(fakes.TempHome):
         self.assertTrue(r.is_paused("opus"))
         self.assertEqual(r.prober.count["claude"], 1)               # counts toward the cap
 
+    def test_exit0_auth_text_is_permanent_not_ok(self):          # ruling 6: reply text "401" must not clear the pause
+        r, mem = self.mk({"opus": lambda p, w, c, n: "Error: 401 Unauthorized"})
+        res = r.probe_paused()
+        self.assertEqual(res[0]["outcome"], "permanent")
+        self.assertTrue(r.is_paused("opus"))
+        self.assertIn("claude", mem.active())
+
+    def test_limit_reply_records_the_member_that_hit_it(self):   # ruling 5
+        def lim(p, w, c, n):
+            raise RuntimeError("You've hit your usage limit. Resets 11pm")
+        r, mem = self.mk({"opus": lim})
+        res = r.probe_paused()
+        self.assertEqual(mem.active()["claude"]["paused_by"], res[0]["member"])
+
+    def test_old_config_without_probe_cmd_gets_tool_free_one(self):  # ruling 8, upgraded/seeded configs
+        from dtv8 import config, runner
+        a = {"type": "cli", "debate_cmd": ["claude", "-p", "--model", "mymodel", "--tools", "Read,Grep"],
+             "build_cmd": ["claude"]}
+        config.normalize_agent("opus", a)
+        self.assertEqual(a["probe_cmd"][a["probe_cmd"].index("--model") + 1], "mymodel")
+        tok = runner.call_probe.set({"max_out": 5})
+        try:
+            cmd, _ = runner.build_command(a, "x", False, self.home)
+        finally:
+            runner.call_probe.reset(tok)
+        self.assertNotIn("Read,Grep", cmd)
+        self.assertIn("", cmd)
+        b = {"type": "cli", "debate_cmd": ["other", "-p"]}      # unknown executable: left alone
+        config.normalize_agent("opus", b)
+        self.assertNotIn("probe_cmd", b)
+
+    def test_long_auth_page_with_exit0_is_not_an_answer(self):  # ruling 6
+        r, mem = self.mk({"opus": lambda *a, **k: "Error: 401 Unauthorized " + "x" * 600})
+        res = r.probe_paused()
+        self.assertEqual(res[0]["outcome"], "permanent")
+        self.assertIn("claude", mem.active())
+
+    def test_cli_probe_has_no_add_dir_and_uses_probe_cmd(self):  # ruling 8
+        from dtv8 import runner
+        a = {"debate_cmd": ["claude", "-p", "--tools", "Read"], "probe_cmd": ["claude", "-p", "--tools", ""],
+             "build_cmd": ["claude"]}
+        d = self.home
+        cmd, _ = runner.build_command(a, "x", False, d, read_dirs=[d])
+        self.assertIn("--add-dir", cmd)
+        tok = runner.call_probe.set({"max_out": 5})
+        try:
+            cmd, _ = runner.build_command(a, "x", False, d, read_dirs=[d])
+        finally:
+            runner.call_probe.reset(tok)
+        self.assertNotIn("--add-dir", cmd)
+        self.assertIn("", cmd)
+        self.assertNotIn("Read", cmd)
+
     def test_error_rotates_vehicle(self):
         def flaky(p, w, c, n):
             raise RuntimeError("connection reset")
@@ -300,6 +353,121 @@ class ProbeCapAndErrors(fakes.TempHome):
         from dtv8.state import config_digest
         c = {"agents": {}, "probe_cap": 6, "probe_interval": 600}
         self.assertEqual(config_digest(c), config_digest({**c, "probe_cap": 1, "probe_interval": 5}))
+
+
+class ProbeRulingGaps(ProbeBase):
+    def test_errors_count_toward_cap(self):                       # ruling 4
+        def flaky(p, w, c, n):
+            raise RuntimeError("connection reset")
+        r, caller, mem = self.mk({"opus": flaky, "sonnet": flaky, "gemini": flaky},
+                                 until_in=10 ** 6, probe_cap=2, probe_interval=0)
+        self.assertEqual(r.probe_paused()[0]["outcome"], "error")
+        self.assertEqual(r.probe_paused()[0]["outcome"], "error")
+        self.assertEqual(r.probe_paused()[0]["reason"], "cap")
+        self.assertEqual(r.prober.count["claude"], 2)
+
+    def test_permanent_then_relogin_clears(self):                 # ruling 6
+        state = {"ok": False}
+
+        def opus(p, w, c, n):
+            if state["ok"]:
+                return "OK"
+            raise RuntimeError("401 unauthorized")
+
+        def sibling(p, w, c, n):                  # a sibling that is still broken must never be the one that clears
+            raise RuntimeError("connection reset")
+        r, caller, mem = self.mk({"opus": opus, "sonnet": sibling}, probe_interval=0)
+        self.assertEqual(r.probe_paused()[0]["outcome"], "permanent")
+        self.assertIn("claude", mem.active())
+        self.assertNotIn("claude", r.benched)
+        state["ok"] = True
+        out = []
+        for _ in range(3):
+            res = r.probe_paused()[0]
+            out.append((res["member"], res["outcome"]))
+            if res["outcome"] == "ok":
+                break
+        self.assertEqual(out[-1], ("opus", "ok"))
+        self.assertEqual(mem.active(), {})
+
+    def test_not_logged_in_is_permanent(self):                    # ruling 6
+        r, caller, mem = self.mk({"opus": lambda p, w, c, n: "Not logged in"})
+        self.assertEqual(r.probe_paused()[0]["outcome"], "permanent")
+        self.assertIn("claude", mem.active())
+
+    def test_auth_plus_quota_text_is_permanent_and_keeps_reset(self):   # ruling 6: auth wins over limit words
+        r, caller, mem = self.mk({"opus": lambda p, w, c, n: "401 unauthorized: quota exceeded"})
+        before = mem.active()["claude"]["until"]
+        res = r.probe_paused()[0]
+        self.assertEqual(res["outcome"], "permanent")
+        self.assertEqual(mem.active()["claude"]["until"], before)
+
+    def test_manual_probe_logs_quality_even_with_cap_zero(self):  # ruling 3
+        from unittest import mock
+        import io
+        from contextlib import redirect_stdout
+        mem = UsageMemory(self.home)
+        mem.mark_out("claude", time.time() + 3600, reason="out")
+        cfg = fakes.make_cfg(agents(), leader="opus", probe_cap=0)
+        with mock.patch("dtv8.config.load_config", return_value=(cfg, [])), \
+                mock.patch("dtv8.runner.Runner", return_value=fakes.FakeCaller()), redirect_stdout(io.StringIO()):
+            rc = usage_main(["probe", "--home", str(self.home)])
+        self.assertEqual(rc, 0)
+        lines = [json.loads(x) for x in (self.home / "quality.jsonl").read_text().splitlines()]
+        self.assertIn("probe_ok", [x["kind"] for x in lines])
+
+    def test_ollama_probe_caps_output_and_offers_no_tools(self):  # ruling 8
+        from unittest import mock
+        from dtv8 import runner
+        seen = {}
+
+        def chat(model, messages, tools=None, **kw):
+            seen["tools"] = tools
+            seen["opts"] = kw.get("options")
+            return {"content": "OK"}
+        cfg = {"agents": {"x": {"type": "api", "api": "ollama", "model": "m", "enabled": True,
+                                "base_url": "http://localhost:1"}}}
+        tok = runner.call_probe.set({"max_out": 7})
+        try:
+            fake_ol = mock.Mock(OllamaError=RuntimeError, chat_message=chat)
+            with mock.patch.object(runner, "optional", return_value=fake_ol):
+                out = runner.Runner(cfg)("x", "hi", system="", can_write=False, cwd=self.home)
+        finally:
+            runner.call_probe.reset(tok)
+        self.assertEqual(out, "OK")
+        self.assertFalse(seen["tools"])
+        self.assertEqual(seen["opts"].get("num_predict"), 7)
+
+    def test_mem_reads_of_expired_pause_never_write_pause_file(self):   # ruling 7 (memory layer used by dashboard/standby)
+        from dtv8.usage import FILENAME
+        r, caller, mem = self.mk(until_in=-5)
+        f = self.home / FILENAME
+        before = f.read_bytes()
+        mem.active(prune=False, keep_expired=True)
+        self.assertEqual(f.read_bytes(), before)
+
+    def test_expired_pause_reads_never_write_the_file(self):      # ruling 7
+        from dtv8.usage import FILENAME
+        r, caller, mem = self.mk(until_in=-5)
+        f = self.home / FILENAME
+        before = f.read_bytes()
+        for _ in range(3):
+            self.assertTrue(r.is_paused("opus"))
+            r.active()
+        self.assertEqual(f.read_bytes(), before)
+        self.assertEqual(caller.names().count("opus"), 0)
+
+    def test_failed_last_capped_probe_after_expiry_stays_paused(self):   # deepseek edge case
+        clock = [2000.0]
+        def flaky(p, w, c, n):
+            raise RuntimeError("connection reset")
+        r, caller, mem = self.mk({"opus": flaky, "sonnet": flaky, "gemini": flaky},
+                                 until_in=-5, probe_cap=1, probe_interval=0)
+        r.prober.now = lambda: clock[0]
+        r.paused["claude"] = 1500.0
+        self.assertEqual(r.probe_paused()[0]["outcome"], "error")
+        self.assertEqual(r.probe_paused()[0]["reason"], "cap")
+        self.assertTrue(r.is_paused("opus"))                      # documented: stays paused, one probe per reset time
 
 
 class ProbeFollowUps(fakes.TempHome):
@@ -345,6 +513,14 @@ class ProbeFollowUps(fakes.TempHome):
         r.paused_by.update({a: x["paused_by"] for a, x in mem.active().items() if x.get("paused_by")})
         r.probe_paused()
         self.assertEqual(caller.names(), ["sonnet"])
+
+    def test_restore_room_reloads_paused_by(self):
+        from dtv8.api import restore_room
+        r, caller, mem = self.mk()
+        mem.mark_out("claude", time.time() + 5000, reason="x", force=True, paused_by="sonnet")
+        r.paused_by.clear()
+        restore_room(r, {})
+        self.assertEqual(r.paused_by.get("claude"), "sonnet")
 
     def test_restore_room_keeps_post_crash_pause_and_new_reset_time(self):
         from dtv8.api import restore_room
