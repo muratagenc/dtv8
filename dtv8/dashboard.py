@@ -210,8 +210,10 @@ def collect_dashboard_data(
 
     agents = cfg.get("agents") or {}
     mem = usage_mem if usage_mem is not None else UsageMemory(home, now=now)
-    paused_map = mem.seed_paused(agents, account_of, check_claude_cli=check_claude_cli)
-    paused_meta = mem.active(prune=False)
+    from . import probe as _probe
+    _ke = _probe.enabled(cfg)                       # b0.1: an expired pause waits for a live probe
+    paused_map = mem.seed_paused(agents, account_of, check_claude_cli=check_claude_cli, prune=False, keep_expired=_ke)
+    paused_meta = mem.active(prune=False, keep_expired=_ke)
 
     check_ready = ready_fn or (lambda n, a: fast_agent_ready(n, a, probe_live=probe_live))
     q_scores = quality.member_scores(home)
@@ -228,7 +230,7 @@ def collect_dashboard_data(
         enabled = bool(a.get("enabled", False))
         acct = account_of(name, a)
         until = paused_map.get(acct)
-        is_paused = until is not None and until > cur
+        is_paused = until is not None and (until > cur or _ke)
         ok, why = check_ready(name, a) if enabled else (False, "disabled")
         if not enabled:
             status = "offline"

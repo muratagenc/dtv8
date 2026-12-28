@@ -157,6 +157,7 @@ def _round(room, k: int, speaker: str, brief: str | None) -> None:
         room.round()
         return
     # resuming inside round k: only the members who have not spoken yet; the leader still speaks last
+    room.probe_paused()
     lead = room.leader()
     if lead and lead in spoke:
         room.round_no = k
@@ -173,6 +174,7 @@ def _round(room, k: int, speaker: str, brief: str | None) -> None:
 def _run_preflight_stage(room, opts: Options, proj_label: str, alert_fn) -> DebateResult | None:
     from .ui import warn
     out = room.outcomes
+    room.probe_paused()                         # b0.1: a paused member the owner has fixed rejoins before preflight
     rep = preflight.check_preflight(room, opts)
     out["preflight"] = rep.to_dict()
     for w in rep.warnings:
@@ -629,7 +631,11 @@ def restore_room(room, state: dict) -> None:
             room.project = saved
     room.plan = Plan.from_dict(state.get("plan"))
     room.last_build_cp = state.get("build_cp")
-    room.paused = {k: float(v) for k, v in (state.get("paused") or {}).items()}
+    _live = room.usage.active(keep_expired=True, prune=False) if getattr(room, "usage", None) else None
+    if _live is None:
+        room.paused = {k: float(v) for k, v in (state.get("paused") or {}).items()}
+    else:   # b0.1: the live memory wins: a pause cleared by probe/clear stays cleared, post-crash pauses/reset times kept
+        room.paused = {k: float(r["until"]) for k, r in _live.items()}
     room.benched = dict(state.get("benched") or {})
     room.outcomes = dict(state.get("outcomes") or {})
     room.stats = {k: dict(v) for k, v in (state.get("stats") or {}).items()}

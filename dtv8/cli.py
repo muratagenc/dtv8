@@ -114,6 +114,7 @@ def handle_command(room: Room, line: str) -> bool:
             warn("Usage: /pretest <command>")
     elif cmd == "preflight":
         from .preflight import check_preflight, format_preflight
+        room.probe_paused()
         rep = check_preflight(room)
         txt = format_preflight(rep)
         info(txt or f"Preflight OK: {len(rep.ready_members)} ready ({', '.join(rep.ready_members)}), leader={rep.leader}")
@@ -126,13 +127,27 @@ def handle_command(room: Room, line: str) -> bool:
                 room.paused.clear()
             cleared = room.usage.clear(acct) if getattr(room, "usage", None) else []
             info("Cleared usage pauses: " + (", ".join(cleared) if cleared else "none"))
+        elif arg.startswith("probe"):
+            rest = arg.split(None, 1)[1].strip() if " " in arg else ""
+            accts = sorted({room.account(n) for n, a in room.agents.items() if a.get("enabled")}) if rest == "--all" else [rest] if rest else None
+            known = {room.account(n) for n in room.agents}
+            bad = [a for a in accts or [] if a not in known]
+            if bad:
+                warn("Unknown account: " + ", ".join(bad) + ". Known: " + ", ".join(sorted(known)))
+                accts = [a for a in accts if a in known]
+            had_pause = bool(room.paused)
+            res = room.probe_paused(accts, force=True) if (accts or not bad) else []
+            for r in res or []:
+                info(f"  {r['account']}: {r['outcome']} (via {r['member']}) {r['reason'][:100]}")
+            if not had_pause and not accts and not bad:
+                info("Nothing is paused.")
         else:
-            live = room.usage.active() if getattr(room, "usage", None) else {}
+            live = room.usage.active(prune=False, keep_expired=True) if getattr(room, "usage", None) else {}
             if not live:
                 info("No remembered out-of-usage accounts.")
             else:
                 for acct, rec in sorted(live.items()):
-                    info(f"  {acct}: out until {rec.get('until_iso', '?')} ({rec.get('reason', '')[:80]})")
+                    info(f"  {acct}: out until {rec.get('until_iso', '?')}{' [awaiting probe]' if float(rec.get('until', 0)) <= __import__('time').time() else ''} ({rec.get('reason', '')[:80]})")
     elif cmd == "quality":
         from .quality import format_quality_table
         print(format_quality_table(room.home))
@@ -311,6 +326,7 @@ def one_shot(room: Room, args) -> int:
             return finish(room, args, DebateResult(ok=False, exit_code=2, transcript_path=str(room.log_path),
                                                    error=f"could not read {p}: {e}"))
     opts = options_from(args)
+    room.probe_paused()                                  # b0.1: a fixed account rejoins BEFORE the team gates below
     if room.active() and not room.team_alive():          # 2026-12-24: unreachable members are dropped; local models alone = no team
         from .room import NoTeam
         try:
@@ -383,6 +399,10 @@ def parser() -> argparse.ArgumentParser:
                     help="v4: run a read-only fact-check on key & uncited claims before consensus")
     ap.add_argument("--effort", choices=("small", "medium", "full", "auto"), default="full",
                     help="v4: match team size & rounds to task scope (default: full)")
+    ap.add_argument("--probe-interval", type=float, metavar="SEC", default=None,
+                    help="b0.1: seconds between live probes of a paused account (config probe_interval)")
+    ap.add_argument("--probe-cap", type=int, metavar="N", default=None,
+                    help="b0.1: max probes per account per run; 0 = trust the clock like before (config probe_cap)")
     ap.add_argument("--preflight-strict", action="store_true",
                     help="v4: exit 2 before Round 1 if a required leader, builder or reviewer is unavailable")
     ap.add_argument("--quality-weights", action="store_true",
@@ -453,6 +473,10 @@ def gate_main(pre_home=None, make_room=None) -> int:
     home = home_dir(pre_home)
     cfg, notes = load_config(home)
     room = (make_room or Room)(cfg, None, home, interactive=False, notes=notes)
+    try:
+        room.probe_paused()        # b0.1: a fixed account rejoins before the gate decides
+    except Exception:
+        pass
     rep = preflight.check_preflight(room)
     if rep.required_missing:
         print("NOT ALL REQUIRED MEMBERS ONLINE: " + "; ".join(b for b in rep.blocking if b.startswith("Required")))
@@ -521,6 +545,10 @@ def _apply_cli_cfg(cfg: dict, args) -> None:
         cfg["mode"] = "parallel"
     if args.wait_on_limit:
         cfg["wait_on_limit"] = True
+    if getattr(args, "probe_interval", None) is not None:
+        cfg["probe_interval"] = args.probe_interval
+    if getattr(args, "probe_cap", None) is not None:
+        cfg["probe_cap"] = args.probe_cap
     for n in [x.strip() for x in args.off.split(",") if x.strip()]:
         if n in cfg["agents"]:
             cfg["agents"][n]["enabled"] = False          # this session only; config file unchanged
@@ -631,6 +659,7 @@ def resume(args, cfg: dict, home: Path, notes: list[str], make_room) -> int:
                      + (f"; {note}" if note else ""))
             if note:
                 warn(note)
+            room.probe_paused()
             if not room.active():
                 warn("No agents are ready.")
                 return finish(room, args, result_from(room, 2, error="no agents are ready"))
@@ -678,6 +707,7 @@ def repl(room: Room) -> int:
                     if p.is_dir():
                         room.set_project(p)
                         break
+            room.probe_paused()          # b0.1: before @mention matching and the team check, so a fixed account can revive the team
             only = mentioned(line, room.active())
             room.add(cfg["user_name"], line, human=True)
             room.check_team()

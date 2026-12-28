@@ -147,6 +147,12 @@ DEFAULT_CONFIG: dict = {
     "leader_backups": ["opus", "sonnet", "gemini", "qwen"],
     "roster": "grok-claude-gemini-qwen",
     "limit_cooldown": 1800,
+    "probe_paused": True,          # b0.1: live-probe a paused account (tiny real call) instead of trusting the clock
+    "probe_interval": 600,         # seconds between probes of one paused account
+    "probe_cap": 6,                # max probes per account per run (0 = off: old clock-only behaviour)
+    "probe_max_tokens": 16,        # output cap of a probe on API / local members (probes never get tools)
+    "probe_timeout": 30,           # seconds a probe call may take
+    "probe_prompt": "Reply with the single word OK.",
     "limit_max_waits": 3,          # patch 12-17: limit back right after its reset this many times -> skip account for the run (0 = wait forever)
     "blind_deadline": 1800,        # hang cap for the independent round; time spent waiting out a limit doesn't count
     "blind_first": True,

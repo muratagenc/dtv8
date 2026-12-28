@@ -54,7 +54,9 @@ def digest(obj) -> str:
 def config_digest(cfg: dict) -> str:
     """Digest of the effective normalised config (runtime keys skipped). Keys never live in config, and only a
     hash is stored."""
-    return digest({k: v for k, v in cfg.items() if not str(k).startswith("_runtime")})
+    # probe_interval / probe_cap are per-run overrides (--probe-*): they must not block --resume
+    return digest({k: v for k, v in cfg.items()
+                   if not str(k).startswith("_runtime") and k not in ("probe_interval", "probe_cap")})
 
 
 def file_state_digest(state: dict) -> str:

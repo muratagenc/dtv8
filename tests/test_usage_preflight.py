@@ -84,8 +84,9 @@ class UsageLimitsV4(fakes.TempHome):
         r2 = self.room(cfg=fakes.make_cfg(agents, leader="opus", leader_backups=["gemini", "deepseek"]), caller=caller2)
         res2 = execute(r2, Options(rounds=1, consensus=True, build=True, verify=True), "second task")
         self.assertTrue(res2.ok)
-        self.assertEqual(caller2.counts.get("opus", 0), 0)
-        self.assertEqual(caller2.counts.get("sonnet", 0), 0)
+        # b0.1: the remembered account is probed ONCE (by the member that caused the pause; still limited -> pause
+        # kept), then skipped
+        self.assertEqual(caller2.counts.get("opus", 0) + caller2.counts.get("sonnet", 0), 1)
         self.assertEqual(r2.last_builder, "gemini")
         self.assertEqual(r2.last_reviewer, "deepseek")
 
@@ -131,7 +132,7 @@ class PreflightChecks(fakes.TempHome):
             "opus": fakes.member("claude", hands_on=True),
             "deepseek": fakes.member("codex", hands_on=False),
         }
-        cfg = fakes.make_cfg(agents, leader="opus", leader_backups=["deepseek"])
+        cfg = fakes.make_cfg(agents, leader="opus", leader_backups=["deepseek"], probe_paused=False)
         mem = UsageMemory(self.home)
         mem.mark_out("claude", time.time() + 3600, reason="out until 01:12")
         caller = fakes.FakeCaller()
@@ -160,7 +161,7 @@ class PreflightChecks(fakes.TempHome):
     def test_preflight_never_waits_no_team_exit_3(self):
         """2026-12-24: the only non-local account is out -> no team -> stop at once (no waiting for the reset)."""
         agents = {"opus": fakes.member("claude", hands_on=True)}
-        cfg = fakes.make_cfg(agents, leader="opus", leader_backups=[], wait_on_limit=True)
+        cfg = fakes.make_cfg(agents, leader="opus", leader_backups=[], wait_on_limit=True, probe_paused=False)
         mem = UsageMemory(self.home)
         mem.mark_out("claude", time.time() + 120, reason="out until 01:12")
         slept = []

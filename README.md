@@ -46,7 +46,7 @@ ln -s ~/swhouse/projects/dtv8/dtv8.py ~/.local/bin/dtv8
 | Command | What it does |
 |---|---|
 | `dtv8 status [--json]` | Live one-line progress of the running or latest debate (`"proj: round 2 of 2, gemini speaking, 23 min"`). |
-| `dtv8 usage [show\|clear [acct]]` | Show or clear remembered out-of-usage account pauses. |
+| `dtv8 usage [show\|clear [acct]\|probe [acct\|--all]]` | Show or clear remembered out-of-usage account pauses, or probe them now with one tiny real call (b0.1: a paused account is also probed automatically each round, every `probe_interval` s, at most `probe_cap` times per run; the model's answer, not the clock, lifts a pause). |
 | `dtv8 quality [--json]` | Per-member accuracy, citation rate, first-try build rate, and composite reliability score. |
 | `dtv8 quality grade <session> <member> --true N --false M` | Record how many claims turned out true/false when you checked them. |
 | `dtv8 bench [--mode dry\|live] [--engines dtv4,dtv8] [--repeat N]` | Compare engines head-to-head on 3 ground-truth benchmark tasks. |

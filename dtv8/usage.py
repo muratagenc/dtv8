@@ -93,8 +93,8 @@ class UsageMemory:
         except OSError:
             pass
 
-    def active(self, *, prune: bool = True) -> dict[str, dict]:
-        """Unexpired cooldowns: {account: {until, reason, source, recorded_at}}."""
+    def active(self, *, prune: bool = True, keep_expired: bool = False) -> dict[str, dict]:
+        """Unexpired cooldowns (keep_expired: also rows whose time has passed - they wait for a live probe, b0.1): {account: {until, reason, source, recorded_at}}."""
         with self._lock:
             raw = self._read_raw()
             cur = self.now()
@@ -109,7 +109,7 @@ class UsageMemory:
                 except (TypeError, ValueError):
                     dirty = True
                     continue
-                if until > cur:
+                if until > cur or keep_expired:
                     live[acct] = rec
                 else:
                     dirty = True
@@ -124,12 +124,13 @@ class UsageMemory:
         rec = self.active(prune=False).get(account)
         return float(rec["until"]) if rec else None
 
-    def mark_out(self, account: str, until: float, *, reason: str = "", source: str = "") -> dict:
+    def mark_out(self, account: str, until: float, *, reason: str = "", source: str = "",
+                 force: bool = False, paused_by: str = "") -> dict:
         with self._lock:
             cur = self.now()
-            data = self.active(prune=False)
+            data = self.active(prune=False, keep_expired=True)
             prev = data.get(account)
-            if prev and float(prev.get("until", 0)) >= until:
+            if prev and not force and float(prev.get("until", 0)) >= until:
                 return prev
             rec = {
                 "until": float(until),
@@ -138,6 +139,9 @@ class UsageMemory:
                 "source": source or "limit",
                 "recorded_at": dt.datetime.fromtimestamp(cur).isoformat(timespec="seconds"),
             }
+            by = paused_by or (prev or {}).get("paused_by")      # ruling 5: the member that caused the pause
+            if by:
+                rec["paused_by"] = str(by)
             data[account] = rec
             try:
                 self._write_raw(data)
@@ -167,9 +171,10 @@ class UsageMemory:
             return []
 
     def seed_paused(self, agents: dict, account_fn: Callable[[str, dict], str],
-                    *, check_claude_cli: bool = True) -> dict[str, float]:
+                    *, check_claude_cli: bool = True, keep_expired: bool = False,
+                    prune: bool = True) -> dict[str, float]:
         """Return {account: until_ts} for all currently out-of-usage accounts relevant to `agents`."""
-        paused: dict[str, float] = {acct: float(rec["until"]) for acct, rec in self.active().items()}
+        paused: dict[str, float] = {acct: float(rec["until"]) for acct, rec in self.active(keep_expired=keep_expired, prune=prune).items()}
         if check_claude_cli:
             claude_accts = {
                 account_fn(n, a)
@@ -200,12 +205,15 @@ def usage_main(argv: list[str]) -> int:
     from .config import home_dir
 
     ap = argparse.ArgumentParser(prog="dtv8 usage", description="show or clear remembered usage-limit pauses")
-    ap.add_argument("action", nargs="?", choices=("show", "clear"), default="show")
-    ap.add_argument("account", nargs="?", help="account name to clear (omit to clear all)")
+    ap.add_argument("action", nargs="?", choices=("show", "clear", "probe"), default="show")
+    ap.add_argument("account", nargs="?", help="account name to clear/probe (omit: clear all / probe the paused ones)")
+    ap.add_argument("--all", action="store_true", help="probe: every account in the config, paused or not")
     ap.add_argument("--home", metavar="DIR")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     mem = UsageMemory(home_dir(args.home))
+    if args.action == "probe":
+        return _probe_main(args, mem)
     if args.action == "clear":
         cleared = mem.clear(args.account)
         if args.json:
@@ -215,7 +223,7 @@ def usage_main(argv: list[str]) -> int:
         else:
             print("No matching usage-limit pauses to clear.")
         return 0
-    live = mem.active()
+    live = mem.active(prune=False, keep_expired=True)
     if args.json:
         print(json.dumps({"paused": live}, indent=1))
         return 0
@@ -225,5 +233,38 @@ def usage_main(argv: list[str]) -> int:
     print("Remembered out-of-usage accounts:")
     for acct, rec in sorted(live.items()):
         until = dt.datetime.fromtimestamp(float(rec["until"])).strftime("%Y-%m-%d %H:%M")
-        print(f"  - {acct:<14} until {until}  ({rec.get('source', 'limit')})  {rec.get('reason', '')[:100]}")
+        print(f"  - {acct:<14} until {until}{' [expired, awaiting probe]' if float(rec['until']) <= __import__('time').time() else ''}  ({rec.get('source', 'limit')})  {rec.get('reason', '')[:100]}")
     return 0
+
+
+def _probe_main(args, mem: UsageMemory) -> int:
+    """`dtv8 usage probe [account|--all]`: one live call per account, by hand (ignores interval and cap)."""
+    from .config import home_dir, load_config
+    from .probe import Prober
+    from .runner import Runner, account_of
+
+    home = home_dir(args.home)
+    cfg, _ = load_config(home)
+    known = sorted({account_of(n, a) for n, a in cfg["agents"].items() if a.get("enabled")})
+    if args.all:
+        accts = known
+    elif args.account:
+        accts = [args.account]
+    else:
+        accts = sorted(mem.active(keep_expired=True))
+    if args.account and args.account not in set(known):
+        print(f"No such account: {args.account} (accounts: {', '.join(known)})")
+        return 2
+    if not accts:
+        print("Nothing is paused; use `dtv8 usage probe --all` or name an account.")
+        return 0
+    prober = Prober(cfg, Runner(cfg), mem, home)
+    recs = mem.active(prune=False, keep_expired=True)
+    rows = [prober.probe(a, until=(recs.get(a) or {}).get("until"), force=True,
+                         prefer=(recs.get(a) or {}).get("paused_by")) for a in accts]
+    if args.json:
+        print(json.dumps({"probes": rows}, indent=1))
+    else:
+        for r in rows:
+            print(f"  {r['account']:<14} {r['outcome']:<8} via {r['member']}  {r['reason'][:100]}")
+    return 0 if all(r["outcome"] == "ok" for r in rows) else 1

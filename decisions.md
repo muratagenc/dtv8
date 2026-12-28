@@ -545,3 +545,12 @@ Built: §1b adaptive skip/stop, §1c `--effort auto` escalation, §3 gemma stand
   - Note: `--max-fix-loops` defaults to 0, so re-plans only happen when the caller asks for fix loops (with cap 1,
     "re-plan once then stop" needs 4 failing loops: 2 -> re-plan, 2 more -> stop).
 - Rule 2: the step plan + stall counter is generic but small and tied to fix loops/consensus text -> stays in dtv8.
+
+## b0.1 probe semantics (2026-12-28)
+- The probe cap and interval are per ACCOUNT, not per member (one limit takes down the whole account, so one probe
+  covers all its members). The brief's "per member" wording is superseded. Manual `dtv8 usage probe` ignores both.
+- `probe_max_tokens` caps output only for API and local members. CLI members cannot cap output; the prompt is tiny,
+  but the CLI still loads its own context.
+- Interval and cap live in memory (per process). Persisting them across runs and `--resume`, reserving one probe
+  after the stored time, and parallel probes are open questions for the owner (not built).
+- When the cap is spent and the stored time has passed, the clock lifts the pause; this is logged as `probe_cap`.

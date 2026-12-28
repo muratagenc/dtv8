@@ -19,6 +19,7 @@ v3 fixes (decisions.md D3-06..D3-08):
 """
 from __future__ import annotations
 
+import contextvars
 import importlib
 import json
 import os
@@ -72,6 +73,13 @@ def api_route(a: dict) -> dict | None:
     except Exception:  # noqa: BLE001
         return None
     return {**a, **r} if r else None
+
+
+# b0.1: per-call timeout override (the live probe of a paused account must not hang for the 30-40 min default)
+call_timeout: contextvars.ContextVar = contextvars.ContextVar("dtv8_call_timeout", default=None)
+# b0.1: set by the probe only: {"max_out": N}. API/local calls get an output cap and no tools; CLI calls get no
+# "auto-denied" retry (a probe is one cheap call, never two).
+call_probe: contextvars.ContextVar = contextvars.ContextVar("dtv8_call_probe", default=None)
 
 
 def account_of(name: str, a: dict) -> str:
@@ -325,6 +333,8 @@ def _run_cli_once(a: dict, prompt: str, can_write: bool, cwd: Path, read_dirs=()
         cmd = [*cmd, "--prompt-file", prompt_file]
         stdin = None
     cc = optional("claude_cli") if Path(cmd[0]).name == "claude" else None   # only Claude goes through claude_cli
+    if Path(cmd[0]).name == "claude":
+        _usage_tls.info = {"claude": True, "usage": None}   # a failed / timed-out call is still a Claude call
     try:
         if Path(cmd[0]).name == "claude" and cc is not None and hasattr(cc, "run_command"):
             try:
@@ -369,6 +379,8 @@ def _run_cli_once(a: dict, prompt: str, can_write: bool, cwd: Path, read_dirs=()
 
 def run_cli(a: dict, prompt: str, can_write: bool, cwd: Path, read_dirs=()) -> str:
     out = _run_cli_once(a, prompt, can_write, cwd, read_dirs)
+    if out is None and call_probe.get():
+        raise RuntimeError("its reply was blocked (it tried a tool not allowed in this turn)")
     if out is None:   # agy drops the reply when a tool was auto-denied: ask again, text only
         out = _run_cli_once(a, prompt + "\n\nIMPORTANT: your previous attempt was discarded because you tried a tool "
                             "that is not allowed in this turn (only reading files is). Reply in text only.",
@@ -413,7 +425,8 @@ def _tool_args(raw) -> dict:
         return {}
 
 
-def run_api(a: dict, system: str, prompt: str, ws: Workspace | None, can_write: bool, max_steps: int) -> str:
+def run_api(a: dict, system: str, prompt: str, ws: Workspace | None, can_write: bool, max_steps: int,
+            max_out: int | None = None) -> str:
     ollama = a.get("api") == "ollama"
     if ollama:
         ol = optional("sharedlib.ollama")
@@ -431,7 +444,8 @@ def run_api(a: dict, system: str, prompt: str, ws: Workspace | None, can_write: 
         if ollama:
             try:
                 msg = ol.chat_message(a["model"], messages, tools=offer, think=a.get("think", False),
-                                      keep_alive="30m", options={"num_ctx": a.get("num_ctx", 16384)},
+                                      keep_alive="30m", options={"num_ctx": a.get("num_ctx", 16384),
+                                               **({"num_predict": max_out} if max_out else {})},
                                       timeout=a.get("timeout", 2400), base=a["base_url"])
             except ol.OllamaError as e:
                 raise RuntimeError(str(e)) from None
@@ -439,6 +453,8 @@ def run_api(a: dict, system: str, prompt: str, ws: Workspace | None, can_write: 
             body = {"model": a["model"], "messages": messages}
             if "temperature" in a:
                 body["temperature"] = a["temperature"]
+            if max_out:
+                body["max_tokens"] = max_out
             if offer:
                 body["tools"] = offer
             msg = _post(a, body)["choices"][0]["message"]
@@ -468,6 +484,8 @@ class Runner:
 
     def __call__(self, name: str, prompt: str, *, system: str, can_write: bool, cwd: Path) -> str:
         a = self.cfg["agents"][name]
+        if call_timeout.get():
+            a = {**a, "timeout": call_timeout.get()}
         _usage_tls.info = None
         if a["type"] == "cli":
             text = run_cli(a, prompt, can_write, cwd, self.cfg.get("read_dirs") or ())
@@ -475,6 +493,8 @@ class Runner:
             text = run_voice(a, system, prompt, can_write, cwd)
         else:
             body = prompt[len(system):].lstrip() if prompt.startswith(system) else prompt
-            ws = Workspace(cwd, name, self.cfg, confirm=self.confirm, log=lambda m: self.log(name, m))
-            text = run_api(a, system, body, ws, can_write, self.cfg.get("max_tool_steps", 30))
+            pr = call_probe.get()
+            ws = None if pr else Workspace(cwd, name, self.cfg, confirm=self.confirm, log=lambda m: self.log(name, m))
+            text = run_api(a, system, body, ws, can_write, self.cfg.get("max_tool_steps", 30),
+                           max_out=(pr or {}).get("max_out"))
         return check_reply(text)

@@ -104,7 +104,9 @@ def run_doctor(room, raw_cfg: dict | None = None, probe_versions: bool = True) -
         if acct in room.benched:
             ok, extra = False, f" — switched off this session: {room.benched[acct][:100]}"
         elif ok and room.is_paused(n):
-            extra += f" (paused until {dt.datetime.fromtimestamp(room.paused[acct]):%H:%M})"
+            _u = room.paused[acct]
+            extra += (f" (paused until {dt.datetime.fromtimestamp(_u):%H:%M}"
+                      f"{', awaiting probe' if _u <= __import__('time').time() else ''})")
         mark = c("✔", 77) if ok else c("✘", 203)
         line = f" {mark} {n.ljust(15)} [{state}] {a.get('type', '?').upper():5}  {('ready' if ok else why)}{extra}"
         lines.append(line)
@@ -195,14 +197,15 @@ def doctor_main(argv: list[str], *, make_room=None) -> int:
             self.cfg, self.home, self.notes = cfg, home, notes
             self.agents, self.benched = cfg["agents"], {}
             mem = UsageMemory(home)
-            self.paused = {acct: float(rec["until"]) for acct, rec in mem.active().items()}
+            from . import probe as _pr
+            self.paused = {acct: float(rec["until"]) for acct, rec in
+                           mem.active(prune=False, keep_expired=_pr.enabled(cfg)).items()}
             from .runner import agent_ready
             self.ready = agent_ready
 
         def is_paused(self, n):
-            import time as _time
             acct = account_of(n, self.agents[n])
-            return self.paused.get(acct, 0.0) > _time.time()
+            return acct in self.paused
     from .ui import quiet_scope
     room = make_room(cfg, home, notes) if make_room else _Probe()
     with quiet_scope(args.json):

@@ -42,7 +42,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import compact, evidence, memory, prefix, quality, render, standby
+from . import compact, evidence, memory, prefix, probe, quality, render, standby
 from .checkpoints import Checkpoints
 from .plan import Plan, parse_plan
 from .limits import check_reply, is_limit_error, is_permanent_error, parse_limit_reset, slow_link_error
@@ -133,6 +133,7 @@ class Room:
         self.last_plan: str | None = None
         self.round_no = 0
         self.paused: dict[str, float] = {}
+        self.paused_by: dict[str, str] = {}          # b0.1: account -> member that hit the limit (the probe vehicle)
         self.benched: dict[str, str] = {}          # account -> why (session only, never written to config)
         self.limit_strikes: dict[str, int] = {}    # account -> limit hits in a row with no good reply (patch 12-17)
         self.fail_streak: dict[str, int] = {}      # member -> failed turns in a row (2026-12-24)
@@ -176,7 +177,12 @@ class Room:
         )
         if self.usage is not None:
             probe_cc = (caller is None) if check_claude_cli is None else bool(check_claude_cli)
-            self.paused.update(self.usage.seed_paused(self.agents, account_of, check_claude_cli=probe_cc))
+            self.paused.update(self.usage.seed_paused(self.agents, account_of, check_claude_cli=probe_cc,
+                                                      keep_expired=probe.enabled(cfg)))
+            self.paused_by.update({a: str(r["paused_by"]) for a, r in self.usage.active(prune=False, keep_expired=True).items()
+                                   if r.get("paused_by")})
+        self.prober = probe.Prober(cfg, self.caller, self.usage, self.home, agents=self.agents)
+        self.prober.cwd = lambda: self.project or Path.cwd()
         self._persist_lock = threading.RLock()
         self._ready_cache: dict[str, tuple[bool, str]] = {}
         self._ctx_cache: dict[tuple, str] = {}
@@ -264,11 +270,53 @@ class Room:
             return False
         if time.time() < until:
             return True
-        del self.paused[acct]
-        if self.usage is not None:
-            self.usage.clear(acct)
-        info(f"  {acct} account: limit should have reset; its members are back at the table.")
-        return False
+        # b0.1 ruling 7: a pure read. With probing on, only a live probe lifts a pause (the clock never does);
+        # with probing off, a passed time just reads as "not paused" (the stale entry is harmless).
+        return probe.enabled(self.cfg)
+
+    def probe_paused(self, accounts: list[str] | None = None, *, force: bool = False) -> list[dict]:
+        """b0.1: one tiny live call per paused account (interval / cap per account, see probe.py). Lifts the pause
+        when the model answers; moves the reset time on a limit reply; any other failure keeps the pause. Never
+        raises. is_paused is a pure read: with probing on, the clock never lifts a pause."""
+        out: list[dict] = []
+        if not probe.enabled(self.cfg) and not force:
+            return out
+        for acct in list(accounts if accounts is not None else self.paused):
+            if acct in self.benched and not force:
+                continue
+            until = self.paused.get(acct)
+            try:
+                res = self.prober.probe(acct, until=until, force=force, skip=set(self.dropped),
+                                       prefer=self.paused_by.get(acct))
+            except Exception as e:  # noqa: BLE001
+                res = {"account": acct, "member": None, "outcome": "error", "reason": f"probe crashed: {e}"}
+            out.append(res)
+            if res["outcome"] == "skipped":
+                continue
+            who = f"{acct} (via {res['member']})"
+            if res["outcome"] == "ok":
+                self.paused.pop(acct, None)
+                self.paused_by.pop(acct, None)
+                self.limit_strikes.pop(acct, None)
+                self.benched.pop(acct, None)          # a manual probe that answers also un-benches
+                if self.usage is not None:
+                    self.usage.clear(acct)
+                try:
+                    standby.update_seat(self)
+                except Exception:  # noqa: BLE001
+                    pass
+                self.log("system", "system", f"probe_ok: {who} answered; its members are back at the table.")
+                self.invalidate_cache(ready=True, context=False)
+            elif res["outcome"] == "limit":
+                self.paused[acct] = res["until"]
+                self.log("system", "system", f"probe_fail: {who} still at its limit; skipping until about "
+                         f"{dt.datetime.fromtimestamp(res['until']):%H:%M}.")
+            elif res["outcome"] == "permanent":
+                self.log("system", "system", f"probe_fail: {who}: permanent error (login/auth?): {res['reason'][:120]}; "
+                         "pause kept, not benched - a re-login is picked up by the next probe.")
+            else:
+                self.log("system", "system", f"probe_fail: {who}: {res['reason'][:120]}; pause kept.")
+        return out
 
     def pause_account(self, name: str, text: str) -> None:
         acct = self.account(name)
@@ -276,8 +324,9 @@ class Room:
             return
         reset = parse_limit_reset(text, cooldown_seconds=self.cfg.get("limit_cooldown", 1800))
         self.paused[acct] = reset.ts
+        self.paused_by[acct] = name
         if self.usage is not None:
-            self.usage.mark_out(acct, reset.ts, reason=text[:200], source=reset.source)
+            self.usage.mark_out(acct, reset.ts, reason=text[:200], source=reset.source, paused_by=name)
         members = [n for n, a in self.agents.items() if a.get("enabled") and account_of(n, a) == acct]
         msg = (f"{acct} account hit its limit: skipping {', '.join(members)} until about "
                f"{dt.datetime.fromtimestamp(reset.ts):%H:%M} ({reset.source}); the rest of the team keeps working.")
@@ -1165,6 +1214,7 @@ Rules:
         return out
 
     def round(self, focus: str | None = None, only: list[str] | None = None) -> None:
+        self.probe_paused()
         standby.update_seat(self)
         self.invalidate_cache(ready=True, context=False)
         names = self._seat_filter(only or self.active())
@@ -1314,6 +1364,7 @@ Rules:
     def consensus(self, _retry: bool = False) -> str | None:
         if not _retry:
             self.lead_skip = set()
+            self.probe_paused()
             self.invalidate_cache(ready=True, context=False)
         mod = self.pick(self.cfg["moderator"])
         if not mod:
@@ -1350,6 +1401,7 @@ Do not modify files.""")        # b4: findings come from the pinned block
               _retry: bool = False) -> bool:
         if not _retry:
             self.lead_skip = set()
+            self.probe_paused()
             self.invalidate_cache(ready=True, context=False)
         if not self.project:
             warn("Set a project first: /project ~/path/to/project")
@@ -1392,6 +1444,7 @@ Implement the agreed plan in the project folder now. {extra}
 
     def verify(self) -> str | None:
         """One read-only review turn by a member who did NOT build (the builder never grades its own work)."""
+        self.probe_paused()
         self.invalidate_cache(ready=True, context=False)
         builder = getattr(self, "last_builder", None)
         pool = [n for n in self.active() if n != builder and not self.agents[n].get("background")]
@@ -1431,6 +1484,7 @@ Implement the agreed plan in the project folder now. {extra}
 
     def fact_check(self) -> str | None:
         """v4 #4: pre-consensus read-only fact-check of key & uncited claims (logged as [msg] for v1/v2 parity)."""
+        self.probe_paused()
         self.invalidate_cache(ready=True, context=False)
         checker = evidence.pick_fact_checker(self)
         if not checker:

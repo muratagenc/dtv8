@@ -17,14 +17,16 @@ class RequiredMembers(fakes.TempHome):
     def test_paused_required_member_stops_debate_before_any_call(self):
         mem = UsageMemory(self.home)
         mem.mark_out("grok", time.time() + 3600, reason="out")
-        caller = fakes.FakeCaller()
+        def still_limited(p, w, c, n):
+            raise RuntimeError("You've hit your usage limit. Try again later.")
+        caller = fakes.FakeCaller({"grok": still_limited})      # b0.1: the probe asks grok; it is still limited
         r = self.room(cfg=self._cfg(), caller=caller, usage_memory=mem)
         rep = preflight.check_preflight(r, Options(rounds=1))
         self.assertEqual(rep.required_missing, ["grok"])
         self.assertTrue(any("Required members not online" in b for b in rep.blocking))
         res = execute(r, Options(rounds=1, consensus=True), "debate something")   # not strict: still stops
         self.assertEqual(res.exit_code, 2)
-        self.assertEqual(len(caller.calls), 0)
+        self.assertEqual(set(caller.names()), {"grok"})          # only the probe; no debate turn was spent
 
     def test_all_required_online_passes(self):
         r = self.room(cfg=self._cfg(), caller=fakes.FakeCaller())

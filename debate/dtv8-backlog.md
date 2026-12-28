@@ -4,3 +4,22 @@
 3. Security review: `agy ... --dangerously-skip-permissions` in dtv8/config.py (inherited from dtv7) - team decides keep/limit/remove.
 4. 22:55 (chat) D8 must cover MEMORY too: everything we send the members as memory/reminders (team-memory retrieval block from memory.py, frozen history chunks, findings, checkpoint/turn-focus notes) is rendered in D8 when lang is on, not only the live debate turns. "d8 is not good enough when it comes to memory" -> design D8 memory forms (claim status, cite, session, expiry) as part of the language. Keep English stored alongside for search (FTS), checkers and the owner.
 5. 22:57 (chat) RULE for all dtv8 design: generic, never model-specific ("our solutions must be generic, it will be an open source framework, MIT"). No hard-coded member names/vendors in logic; per-member differences come only from measured capabilities or config (e.g. lang turned off by a generic rule when a member fails the D8 read-back probe or its context is too small, not "Qwen off"). License: MIT.
+6. 23:00 security review of commit 06fec91 (PhoneLink assistant drafts):
+   a) drafts/models/gemini*.json copy `agy --dangerously-skip-permissions` into build_cmd (same as item 3; drafts are not loaded by code yet). Fix together with item 3: strict settings allowlist or a sandbox, no skip-permissions.
+   b) dtv8/modelfiles.py picker server (`dtv8 team`) serves the page WITH the write token on GET / to any requester and does not check the Host header (DNS-rebinding risk). Fix: check Host is 127.0.0.1/localhost:<port>, require ?t=<token> (compare_digest) to load the page, print the URL with the token. Do NOT edit while dtv8-b01 is building in the same tree; fix right after b01.
+   c) drafts/models/gemini.json + gemini-hydrogen.json debate_cmd allow read_file(/) without deny rules. At load time config.normalize (config.py:277-309) adds the secret-folder denies, and apply_model_files runs before normalize, so the loaded command is protected; the narrower path-scoped allow was rejected because headless agy failed with it (config.py:63). Still: write the deny rules into the draft files too, so the files are safe on their own (open-source users may load them another way).
+7. 23:46 (chat) BRAINSTORM mode, not only debate (the owner: "i want this debate team not just debate, also brainstorm").
+   Proposal: `--mode brainstorm` = diverge first (each member generates many ideas, no criticism; later rounds build on / combine
+   others' ideas; ideas get #ids in the ledger), then converge (cluster, score on stated criteria, debate the top few, vote).
+   Output: ranked idea list + the reasons, not one answer. Still one job (the team's job = find the best answers);
+   web search and test sub-projects stay in the Researcher project. Generic, no member-specific logic. Needed by the Researcher
+   (proposing new structures). Fits after b0.3; team designs it in its own design round.
+8. 00:06 (chat) D8 becomes its OWN open-source MIT project (the owner), usable by the debate team and any other agent team.
+   Boss trio decision (Claude+Grok+Gemini, 00:08): keep everything as is now. D8 = a LIBRARY ~/swhouse/libs/d8 (own public MIT
+   repo, PyPI name e.g. `d8-lang`, `import d8`; check the name is free), same pattern as claude_cli, not sharedlib. Created
+   ONLY if the b0.5 gate passes (Gemini: after brainstorm settles the grammar); b1 lang.py is born there, not in dtv8.
+   Library: codec (encode/decode/validate, structured parse errors for repair/fallback), codebook versioning + hash,
+   system-prompt renderer for the codebook, multi-tokenizer cost tool, generic typed schemas with (d8, en) envelopes
+   (callers register their own forms, e.g. dtv8 memory items), caller-supplied ledger, no room/member/vendor names,
+   English decode part of the contract. Public fixtures generic/anonymized; dtv8's 20 real turns + live runs stay in dtv8.
+   dtv8 keeps a thin adapter (lang flag, render, English fallback). Gate fails -> no lib, no lang.py.

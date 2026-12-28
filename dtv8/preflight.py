@@ -56,7 +56,7 @@ def check_preflight(room, opts=None, *, now: float | None = None) -> PreflightRe
             continue
         acct = room.account(n)
         until = room.paused.get(acct)
-        if until is not None and until > cur:
+        if until is not None and (until > cur or room.is_paused(n)):
             paused_accts[acct] = until
             paused_members[n] = _fmt_until(until, cur)
 

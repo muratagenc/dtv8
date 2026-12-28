@@ -136,11 +136,11 @@ def record_claim_grade(
 
 def record_call(home: Path, *, member: str, prompt_bytes: int, output_bytes: int, usage: dict | None = None,
                 claude: bool = False, ok: bool = True, mode: str = "", round_no: int | None = None,
-                secs: float | None = None) -> Path:
+                secs: float | None = None, kind: str = "call") -> Path:
     """b2 §1a: one `kind=call` line per member call. Claude: the four usage ints kept separate (usage null when the
     envelope was missing/truncated). Others: est_tokens = (prompt+output bytes)//4, labelled [hypothesis].
     member_scores ignores this kind (it counts only session / claim_grade)."""
-    rec = {"kind": "call", "ts": time.time(), "member": member, "prompt_bytes": int(prompt_bytes),
+    rec = {"kind": kind, "ts": time.time(), "member": member, "prompt_bytes": int(prompt_bytes),
            "output_bytes": int(output_bytes), "ok": bool(ok), "mode": mode, "round": round_no}
     if secs is not None:
         rec["secs"] = round(float(secs), 2)
