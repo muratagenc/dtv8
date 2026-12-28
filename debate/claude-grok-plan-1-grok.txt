@@ -1,0 +1,49 @@
+I'll start by reading the overview, your global rules, and the dtv8 project files you named.
+
+The overview is in. Next I’ll read the r3 debate result, the framework plan, and the drafts README, then the earlier language rounds those files depend on.
+
+The debate consensus and plans are in. I’ll now check the language brief, the cited code paths, and whether any of the planned pieces already exist.
+
+D8 is still design-only: there is no `lang.py`, no `RELEASED`, and `~/.config/dtv8/quality.jsonl` is absent. The r3 plan is sound on tokens-over-bytes and on usage-before-claims. It is weak as a paper plan, because the current metrics, sample size, and render path cannot show that agents actually talk in a denser language.
+
+I checked these myself: `render.py:16-17`, `room.py:761-763` and `:874`, `runner.py:444`, `quality.py:150`, `prefix.py:47`, `evidence.py:92`, `sharedlib/ollama.py:134`, `config.py:85` and `:119`, and the six Qwen `kind=call` rows in `~/.config/dtv7/quality.jsonl` (5 `ok:false`, 1 `ok:true`). Qwen token tables, cache ratios, and AutoForm Table 2 stay **[unverified]** here.
+
+## 1. Five improvements
+
+**1. Measure English first, then gate the codec.**  
+The overview order is b0.5 then b0.6a. Reverse that. Non-Claude usage is discarded today (`room.py:874`, `quality.py:150`, `runner.py:444`, `ollama.py:134`), so any later saving claim is uncheckable. Pin the corpus file list in the same step: r3 still has evidence fractions 0.3001 / 0.3044 / 0.3094 (`result-…-r3.json` disputed E). Do not start b1 unless b0.5 shows median real-turn D8 tokens below the English the members actually wrote. r2 already lost on Qwen tokens (62 vs 45).
+
+**2. Score wall time, thinking tokens, and debate quality.**  
+the owner’s complaint is speed (`dtv8-language-r3-brief.md`, 17:23). Claude output is 5.4% of recorded tokens, and thinking dominates visible text (r3 established 7). A shorter D8 line can still lose if `output_tokens` or seconds rise. Log `secs` (already on call rows), vendor usage, fallback retries, cite `grounded_ratio`, and VOTE/DISSENT agreement.
+
+**3. If members read D8, freeze D8 and the claim ledger too.**  
+r3 only puts D8 in the unfrozen tail. Frozen chunks still call `render.block` → `e['text']` (`prefix.py:47`). After round 2, most history is English again (`prefix.py:6-7,51-61`), so `#id` into frozen claims and any density claim both break. Keep checkers and `.md` on English `text` (`evidence.py:92`).
+
+**4. Add a terse-English control, and keep an independent English original on probe turns.**  
+r2 accepted that once English comes from the decoder, atom keep-rate cannot recover a dropped intended negation (`result-…-r2.json` consensus §2). For the paper, b0.6 should ask each member to write the same turn in English and in D8. Also run “be brief, keep cites” with no codebook. If terse English matches D8, the invented language is not the cause.
+
+**5. Take Qwen out of the D8 experiment until it can finish a call.**  
+`num_ctx` is 6144 (`config.py:119`). Five of six Qwen debate calls failed with `output_bytes` 0. A codebook on that window makes failure more likely, and Ollama does not reuse the prefix (r3, member-run). Fix context or leave Qwen English-only. Do not let a broken local seat decide keep/drop.
+
+## 2. Drop or defer
+
+- **Defer** open-source framework, picker, and model JSON (`PLAN-framework.md` §5, `PLAN-open-framework.md`). Drafts exist; dtv8 code does not read them (`drafts/README.md`).
+- **Defer** sharedlib usage plumbing until a dtv8 wrapper works.
+- **Defer** phrase macros until b0.5 shows restatement, not new reasoning. Agreeing turns still have median 2510 B (r3).
+- **Do not pre-ban** members from the probe. Do start Qwen (and gemma) lang-off for live D8.
+- **Keep** the `agy --dangerously-skip-permissions` review, but only on `build_cmd` (`config.py:85`). Debate already uses readonly settings (`config.py:84`). Draft `team.json` listing `qwen` as a leader backup conflicts with the local-only NO TEAM rule (`PLAN-framework.md` §2).
+
+## 3. The four open questions
+
+1. **Speed.** Wall time to a usable turn, with total tokens as a secondary. Total-token savings look small while output is 5.4% of Claude tokens.
+2. **Yes, a pre-build gate.** the owner’s “no token-win floor” fits live keep/drop. It should not force building a codec that already costs more tokens than English. Gate: b0.5 median D8 tokens < English on the 20 real turns, 100% atoms, expressible turns. Live drop rules stay 100% atoms and ≤20% fallback.
+3. **Read D8.** Write-only cannot test “agents talk in an invented language,” and `#id` is unreadable if the next prompt is English (`render.py:17`). Mixed rooms still need English `text` for lang-off members.
+4. **dtv8 wrapper first.** House rule 2 allows a later sharedlib change. `ollama.py:134` is shared plumbing, so change it only as its own tested step after b0.6a.
+
+## 4. Paper risk and experiment
+
+The biggest risk is an unfalsifiable n=3 demo: three paired runs, no terse-English control, thinking unmeasured, Qwen failing, frozen history still English, and keep-rate circular. A D8 “win” on visible bytes would not be publishable, and a D8 loss would be easy to dismiss as a bad setup.
+
+Pre-register one primary endpoint: median wall time per completed debate, English vs D8 vs terse English, same briefs, randomized order, retries counted. Secondaries: total tokens including thinking, fallback rate, atom keep-rate, cite groundedness, vote agreement. Use enough paired tasks that a null result has a stated interval (**n=3 is a product gate, not a paper n**). Save codebook, strings, usage, and scripts.
+
+If D8 loses, the paper is still publishable: under verbatim cites and a deterministic English decoder, an invented ASCII code did not beat English or terse English for tool-using debate agents. That negative result needs the same controls as a win.

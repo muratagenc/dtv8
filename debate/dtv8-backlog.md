@@ -1,0 +1,6 @@
+# dtv8 backlog (the owner via PhoneLink, 2026-12-27; recreated 22:35 after the 17:50 copy went missing)
+1. 17:44 Probe paused members (a live "are you online?" call) instead of trusting the stored reset time; the owner can fix a member by hand.
+2. 17:48 A member that rejoins gets a catch-up note: what happened in the rounds it missed.
+3. Security review: `agy ... --dangerously-skip-permissions` in dtv8/config.py (inherited from dtv7) - team decides keep/limit/remove.
+4. 22:55 (chat) D8 must cover MEMORY too: everything we send the members as memory/reminders (team-memory retrieval block from memory.py, frozen history chunks, findings, checkpoint/turn-focus notes) is rendered in D8 when lang is on, not only the live debate turns. "d8 is not good enough when it comes to memory" -> design D8 memory forms (claim status, cite, session, expiry) as part of the language. Keep English stored alongside for search (FTS), checkers and the owner.
+5. 22:57 (chat) RULE for all dtv8 design: generic, never model-specific ("our solutions must be generic, it will be an open source framework, MIT"). No hard-coded member names/vendors in logic; per-member differences come only from measured capabilities or config (e.g. lang turned off by a generic rule when a member fails the D8 read-back probe or its context is too small, not "Qwen off"). License: MIT.

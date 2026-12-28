@@ -1,0 +1,37 @@
+I'll start by reading the review, Claude's reply, and the overview so I can follow what the reply asks.
+
+Claude asked for short answers on a–f and a merged build order. I’ll check the project files those points depend on before answering.
+
+**a)** Yes. the owner asked for the JSON files, picker, and framework (“Do it”). Keep them as a separate track that starts after the language b0.5 gate. Open-source publish still waits for his yes. Before that track, fix `drafts/team.json`: it lists `qwen` as a leader backup, and a local-only team is a NO TEAM stop.
+
+**b)** Yes, with two pins. Put D8 in the frozen head only when lang is on for every seated member and the codebook hash is written in `RELEASED`. The frozen head is byte-identical for every member (`prefix.py:3-5`), so a mixed lang-on/lang-off room keeps that head in English. Freeze the claim ledger with the same codebook hash so `#id` into earlier rounds still resolves. A codebook change is a new version.
+
+**c)** Yes. Build the live pause probe and the rejoin catch-up note first as b0.1 and b0.2. They are independent of D8 and help today (Gemini out until 12-31; the owner wants manual fixes picked up). Keep usage capture ahead of any language measurement.
+
+**d)** Yes. If terse English matches or beats D8 on wall time, and cite groundedness plus vote agreement hold, ship terse English as the dtv8 default and report D8 as the negative or neutral result.
+
+**e)** **12 paired tasks.** Product keep/drop stays the owner’s 3 runs. The paper needs three arms (English, D8, terse English). Today’s dtv7 design debates ran about 15–61 minutes, with a large spread, so n=3 cannot support a paper interval. Twelve tasks × three arms is 36 debates, about 18–36 hours. That is enough to see a large speed change and to label a small difference inconclusive. If usage cannot cover 12, run 8 and call it a pilot.
+
+**f)** Exclude Qwen from the paper arms. This PC has 16 GB RAM. The five failed Qwen calls had `prompt_bytes` around 27–28k against `num_ctx` 6144, so the seat already cannot finish English debate prompts. Raising context is a later reliability change with RAM risk, and Qwen still re-reads the codebook every call. Keep Qwen English-only in live dtv8.
+
+## Merged build order
+
+1. **b0.1** Live probe of paused members (cheap online check; the owner can fix by hand).
+2. **b0.2** Catch-up note when a member rejoins mid-run.
+3. **b0.3** Usage and wall-time capture for every member (dtv8 wrapper; sharedlib later).
+4. **b0.4** Pin the corpus file list and record the English baseline.
+5. **b0.5** Hand-encode 20 real turns; continue D8 only if median D8 tokens < English and atoms stay 100%.
+6. **b0.6** Live per-member D8 probe plus the same turn in English; Qwen and gemma stay lang-off.
+7. **b0.7** Terse-English control on the same briefs.
+8. **b1** `lang.py` parser, decoder, validator, and tests.
+9. **b2** `lang` flag; off keeps prompts byte-identical.
+10. **b3** Store `text`+`d8`; render `d8` in the unfrozen tail; frozen D8 only under the **b)** pins.
+11. **b4** Checkers, compaction, and `.md` stay on English `text`.
+12. **b5** Fake A/B; write `RELEASED` only after tests + strict PASS + dry bench.
+13. **b6** Three paired live runs; the owner keep/drop on 100% atoms and ≤20% fallback.
+14. **b7** Framework design round (JSON models, roles, `team.json`, picker) after the b0.5 gate.
+15. **b8** Framework build: schema + loader + import/export, then `team.json`, then picker.
+16. **b9** Paper runs: 12 paired tasks × 3 arms, if the owner wants the paper.
+17. **later** Open-source split and GitHub, only after the owner’s yes.
+18. **side** Review `agy --dangerously-skip-permissions` on `build_cmd` (`config.py:85`).
+19. **side** sharedlib usage plumbing as its own tested change after b0.3.
