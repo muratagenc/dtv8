@@ -790,6 +790,38 @@ Speak only as yourself; never write lines for another participant.{extra}"""
             return 118_000                       # under runner._cap_utf8's 120,000, so its middle cut never fires
         return None
 
+    def catch_up(self, name: str) -> str:
+        """Backlog 2 (the owner 2026-12-27): a member that comes back (paused, dropped, out of usage, or simply not called)
+        gets a short note on the rounds it missed since its last turn: who spoke and the first line of each consensus,
+        build, review, system or human entry. Generic (reads the transcript only); capped at catchup_max_bytes."""
+        if not self.cfg.get("catchup", True) or self.round_no <= 1:
+            return ""
+        members = getattr(self, "agents", {})
+        last = max((e.get("round", 0) for e in self.transcript if e.get("speaker") == name and e.get("kind") == "msg"),
+                   default=0)
+        missed = sorted({e.get("round", 0) for e in self.transcript
+                         if e.get("kind") == "msg" and e.get("speaker") != name and e.get("speaker") in members
+                         and last < e.get("round", 0) < self.round_no})
+        if not missed:
+            return ""
+        since = f"your last turn (round {last})" if last else "the start"
+        head = f"=== CATCH-UP: rounds you did not speak in since {since}: {', '.join(map(str, missed))} ==="
+        foot = ("Their full messages are in DEBATE SO FAR (older rounds may be summarised). Read them before you answer, "
+                "and do not reopen points that were settled while you were away unless you have new evidence.")
+        body = []
+        for r in missed:
+            es = [e for e in self.transcript if e.get("round") == r]
+            spoke = sorted({e["speaker"] for e in es if e.get("kind") == "msg" and e.get("speaker") in members})
+            body.append(f"round {r}: spoke: {', '.join(spoke)}")
+            for e in es:
+                if e.get("kind") in ("consensus", "build", "verify", "system", "limit") or e.get("human"):
+                    first = next((ln.strip() for ln in (e.get("text") or "").splitlines() if ln.strip()), "")
+                    body.append(f"  - {e.get('speaker')} {e.get('kind')}: {first[:160]}")
+        cap = int(self.cfg.get("catchup_max_bytes", 1500))
+        while body and len("\n".join([head, *body, foot]).encode("utf-8")) > cap:
+            body.pop(len(body) // 2)                   # drop from the middle: first and latest rounds stay
+        return "\n".join([head, *body, foot])
+
     def assemble(self, name: str, task: str, findings: str = "", *, limit: int | None = None) -> str:
         """The ONE prompt builder (A1): shared prefix -> frozen turns -> identity/roster -> findings slot ->
         unfrozen tail -> checkpoints/git -> task. Only the unfrozen tail (then the memory block, then the frozen
@@ -801,10 +833,12 @@ Speak only as yourself; never write lines for another participant.{extra}"""
         shared, ident, trailer, contents = self.shared_prefix(), self.identity(name), self._trailer(), self._contents(name)
         tail_cut = None
         fbytes = int(self.cfg.get("findings_max_bytes", 4000))
+        catch = self.catch_up(name)
         while True:
             head, start = self.frozen.head(cap)
             block = self.findings_block(fbytes)
-            find = "".join(f"\n{x.strip()}\n" for x in (mem and f"=== TEAM MEMORY ===\n{mem}", block, findings)
+            find = "".join(f"\n{x.strip()}\n" for x in (mem and f"=== TEAM MEMORY ===\n{mem}", block, findings,
+                                                          catch)
                            if x)
             old_pins = [e for e in self.transcript[:start] if e.get("human") or e.get("pin")]
             tail_entries = old_pins + self.transcript[self.frozen.upto:]

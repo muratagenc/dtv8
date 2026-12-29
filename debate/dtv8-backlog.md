@@ -29,3 +29,7 @@ file tools but NOT shell (`cat`/`cp` leaked); without --dangerously-skip-permiss
 Fix = OS level, generic: runner.isolate_build wraps every WRITING call in bwrap with a tmpfs over each SECRET_DIR (never
 over the project). Verified live: agy (secret hidden, build ok), Claude via claude_cli (build ok), Grok (build ok; its
 shell sees the sandbox mounts). 6b, 6c, mid-edit hand-off: DONE 7404c44.
+DONE 2026-12-28 22:40 (Claude): item 2 catch-up note. room.catch_up(name): rounds the member did not speak in since its
+last turn (or since the start), who spoke, first line of consensus/build/verify/system/human entries; in the member's own
+prompt next to findings (shared prefix unchanged); catchup / catchup_max_bytes (1500) in config. tests/test_catchup.py.
+Also 22:33: Opus failures were claude_cli picking 2-backup (no Opus on that plan) -> claude_cli skips account@model 12 h (07fe881).

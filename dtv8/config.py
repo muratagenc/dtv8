@@ -186,6 +186,8 @@ DEFAULT_CONFIG: dict = {
     "evidence_required": True,     # v4 #4: require file:line or command proof for numeric/code claims
     "fact_check": False,           # v4 #4: run a pre-consensus fact-check turn on key/uncited claims
     "findings_max_entries": 20,    # b4: most rows in the pinned findings block (OPEN/DISPUTED kept first)
+    "catchup": True,               # backlog 2: a member that missed rounds gets a short catch-up note in its prompt
+    "catchup_max_bytes": 1500,     # cap of that note
     "findings_max_bytes": 4000,    # b4: byte cap of the pinned findings block (halved before the frozen epoch)
     "call_budget": 0,              # b8: member calls per run; >= 70% used triggers the one re-plan in fix loops (0 = off)
     "compact": False,              # b5: local compactor for frozen rounds (design2 §2); off = full text, no Ollama use
