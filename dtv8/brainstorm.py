@@ -297,6 +297,12 @@ If two listed ideas are really the same, add a line: SAME: #i4 = #i9
 Rules: do not repeat listed ideas; no criticism yet. The other members write at the same time. Do not modify files or
 run commands."""
 
+BUILD_FULL = """{ledger}
+
+=== BRAINSTORM, ROUND {k} (build): YOUR TURN, {name} ===
+The idea list is full: do NOT add new ideas. If two listed ideas are really the same, add a line: SAME: #i4 = #i9
+Otherwise answer with one line: NONE. The other members write at the same time. Do not modify files or run commands."""
+
 TOP = """{ledger}
 
 === BRAINSTORM, ROUND {k} (vote): YOUR TURN, {name} ===
@@ -326,11 +332,16 @@ reasons), and the main dissent. If you think the ranking is wrong, add one short
 "Moderator note:"; do not change the order. Do not modify files."""
 
 
-def _reply(room, name: str, round_no: int) -> str | None:
+def _reply_entry(room, name: str, round_no: int) -> dict | None:
     for e in reversed(room.transcript):
         if e.get("speaker") == name and e.get("round") == round_no and e.get("kind") == "msg" and not e.get("human"):
-            return e.get("text") or ""
+            return e
     return None
+
+
+def _reply(room, name: str, round_no: int) -> str | None:
+    e = _reply_entry(room, name, round_no)
+    return None if e is None else (e.get("text") or "")
 
 
 def _phase(room, L: Ledger, names: list[str], round_no: int, prompt_for, label: str, *, max_new: int | None = None,
@@ -346,15 +357,16 @@ def _phase(room, L: Ledger, names: list[str], round_no: int, prompt_for, label: 
         if text is None:
             continue
         L.add_turn(n, round_no, text, max_new=max_new)
-        if L.last_parsed == 0:
+        if L.last_parsed == 0 and max_new != 0:     # a full-list round needs no line: no retry
             stats["retries"] = stats.get("retries", 0) + 1
-            before = len(room.transcript)
+            first = _reply_entry(room, n, round_no)
             late, _, _ = room._run_concurrent([n], {n: prompts[n] + RETRY}, room.cfg.get("blind_deadline", 1800),
                                               f"{n}: asked again for the line forms…")
             room._wait_late(late)
-            again = _reply(room, n, round_no) if len(room.transcript) > before else None
-            if again is not None:
-                L.add_turn(n, round_no, again, max_new=max_new)
+            new = _reply_entry(room, n, round_no)
+            # release review 2026-12-29: a failed retry may only log a system/limit line; never re-read the first reply
+            if new is not None and new is not first:
+                L.add_turn(n, round_no, new.get("text") or "", max_new=max_new)
 
 
 def _subset_block(L: Ledger, ids: list[str], max_bytes: int) -> str:
@@ -410,8 +422,8 @@ def run(room, brief: str, *, rounds: int = 3, speaker: str = "user") -> dict:
         if room_left < len(names):
             info(f"  brainstorm: the idea cap ({cap}) is nearly full; round {k} only marks duplicates")
         more = max(0, min(n_more, room_left // max(1, len(names))))
-        _phase(room, L, names, k, lambda n, k=k, more=more: BUILD.format(ledger=L.block(max_bytes), k=k, name=n,
-                                                                        n=max(1, more)),
+        _phase(room, L, names, k, lambda n, k=k, more=more: (BUILD if more else BUILD_FULL).format(
+                   ledger=L.block(max_bytes), k=k, name=n, n=more),
                f"brainstorm round {k}: build…", max_new=more, stats=stats)
     k += 1
     shortlist = L.live()
