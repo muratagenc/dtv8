@@ -14,6 +14,7 @@ Exit codes (unchanged from v1): 0 = ok, 1 = build/test failed, 2 = unreadable br
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -376,6 +377,8 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--build", action="store_true", help="one-shot: then the builder applies the consensus plan")
     ap.add_argument("--test", metavar="CMD", help="one-shot: then run this test command")
     ap.add_argument("--off", default="", help="members to leave out this session, comma-separated")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="this session only: set a config key (VALUE as JSON, else text), e.g. --set lang=true")
     ap.add_argument("--as-name", default="", help="one-shot: speaker name for the message (default: user_name)")
     ap.add_argument("--wait-on-limit", action="store_true",
                     help="a usage limit stops the whole team until the reset, then the turn is retried")
@@ -549,6 +552,16 @@ def _apply_cli_cfg(cfg: dict, args) -> None:
         cfg["probe_interval"] = args.probe_interval
     if getattr(args, "probe_cap", None) is not None:
         cfg["probe_cap"] = args.probe_cap
+    from .config import DEFAULT_CONFIG
+    for kv in getattr(args, "set", None) or []:
+        key, sep, val = kv.partition("=")
+        key = key.strip()
+        if not sep or key not in DEFAULT_CONFIG or key == "agents":
+            raise SystemExit(f"--set {kv!r}: use KEY=VALUE with a known config key (not agents)")
+        try:
+            cfg[key] = json.loads(val)
+        except ValueError:
+            cfg[key] = val                                  # this session only; config file unchanged
     for n in [x.strip() for x in args.off.split(",") if x.strip()]:
         if n in cfg["agents"]:
             cfg["agents"][n]["enabled"] = False          # this session only; config file unchanged

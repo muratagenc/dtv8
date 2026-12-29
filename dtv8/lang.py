@@ -70,6 +70,7 @@ import threading as _th
 import time as _time
 
 D8_MARK = "[D8]\n"
+TERSE_MARK = "[terse]\n"
 
 # Fixed generic fixtures for the encoder probe (no project data).
 ENCODER_FIXTURES = (
@@ -98,8 +99,15 @@ class D8Text(str):
     """A frozen form that is already complete (mark included): prefix.chunk_text uses it as the entry text as is."""
 
 
+def frozen_form(cfg: dict) -> str:
+    """'d8' (the language; needs lang on) or 'terse' (the terse-English control arm; lang may be off)."""
+    return "terse" if str(cfg.get("lang_frozen_form") or "d8").lower() == "terse" else "d8"
+
+
 def frozen_requested(cfg: dict) -> bool:
-    return enabled(cfg) and bool(cfg.get("lang_frozen"))
+    if not (cfg.get("lang_frozen") and available()):
+        return False
+    return frozen_form(cfg) == "terse" or enabled(cfg)
 
 
 def readback_ok(reply: str) -> bool:
@@ -138,7 +146,8 @@ class FrozenEncoder:
         self.max_ratio = float(cfg.get("lang_max_ratio", 0.85))
         self._call = call                    # call(member, prompt) -> reply text (readonly)
         self._members = members              # () -> active member names
-        self._target = target_rounds
+        self._target = target_rounds         # int, None, or a callable (read at decision time: one-shot sets it late)
+        self.form = frozen_form(cfg)
         self._sidecar = sidecar              # Path or None
         self._note = note or (lambda msg: None)
         self._background = background
@@ -170,16 +179,18 @@ class FrozenEncoder:
 
     def _decide(self) -> None:
         try:
-            if self._target is not None and self._target < 3:
-                return self._off(f"planned rounds {self._target} < 3: no round is ever frozen")
+            target = self._target() if callable(self._target) else self._target
+            target = int(target) if target else None
+            if target is not None and target < 3:
+                return self._off(f"planned rounds {target} < 3: no round is ever frozen")
             members = list(self._members())
             if self.encoder not in members:
                 return self._off(f"encoder {self.encoder or '(lang_encoder not set)'} is not an active member")
             ratios = []
             for text in ENCODER_FIXTURES:
                 from d8lang import codec
-                env = codec.finish(text, self._call(self.encoder, codec.encode_prompt(text, version(self.cfg))),
-                                   version(self.cfg))
+                env = codec.finish(text, self._call(self.encoder, codec.encode_prompt(text, version(self.cfg), self.form)),
+                                   version(self.cfg), form=self.form)
                 if not env.ok:
                     return self._off(f"encoder {self.encoder} failed the probe: "
                                      f"{', '.join(p.kind for p in env.problems)}")
@@ -187,6 +198,10 @@ class FrozenEncoder:
             med = _stats.median(ratios)
             if med > self.max_ratio:
                 return self._off(f"encoder {self.encoder} median ratio {med:.2f} > {self.max_ratio}")
+            if self.form == "terse":                 # terse English needs no read-back probe
+                self.state, self.why = "on", f"terse encoder {self.encoder}, probe median ratio {med:.2f}"
+                self._note(f"lang_frozen on: {self.why}")
+                return
             q = _cb.system_prompt(version(self.cfg)) + "\n\n" + READBACK_Q + READBACK_ITEMS
             with _cf.ThreadPoolExecutor(max_workers=min(8, len(members))) as pool:
                 futs = {m: pool.submit(self._call, m, q) for m in members}
@@ -244,13 +259,13 @@ class FrozenEncoder:
         from d8lang import codec
         t0 = _time.time()
         try:
-            reply = self._call(self.encoder, codec.encode_prompt(text, version(self.cfg)))
+            reply = self._call(self.encoder, codec.encode_prompt(text, version(self.cfg), self.form))
         except Exception as e:  # noqa: BLE001
             reply = ""
             self._note(f"d8 encode failed for {speaker} round {rnd}: {str(e)[:100]}")
-        env = codec.finish(text, reply, version(self.cfg))
+        env = codec.finish(text, reply, version(self.cfg), form=self.form)
         self.counts["encoded" if env.ok else "failed"] += 1
-        self._log({"key": key, "speaker": speaker, "round": rnd, "encoder": self.encoder,
+        self._log({"key": key, "speaker": speaker, "round": rnd, "encoder": self.encoder, "form": self.form,
                    "secs": round(_time.time() - t0, 1), **env.to_dict()})
         if env.ok:
             with self._lock:
@@ -272,4 +287,4 @@ class FrozenEncoder:
         with self._lock:
             self._frozen.add(key)
             d8 = self._done.get(key)
-        return D8Text(D8_MARK + d8) if d8 else None
+        return D8Text((TERSE_MARK if self.form == "terse" else D8_MARK) + d8) if d8 else None

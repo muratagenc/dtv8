@@ -198,10 +198,9 @@ class Room:
         if lang.frozen_requested(cfg):           # b3 (trio 2026-12-28): D8 encode-at-freeze replaces the compactor
             if self.compactor.enabled:
                 self.notes.append("compact is ignored: lang_frozen (D8 encode-at-freeze) uses the same slot")
-            tr = cfg.get("_target_rounds")
             self.compactor = lang.FrozenEncoder(
                 cfg, call=lambda m, p: self.call(m, p, mode="readonly")[0], members=self.active,
-                target_rounds=int(tr) if tr else None, sidecar=self.session.path.with_suffix(".d8.jsonl"),
+                target_rounds=lambda: self.cfg.get("_target_rounds"), sidecar=self.session.path.with_suffix(".d8.jsonl"),
                 note=lambda msg: self.log("system", "system", msg))
         self._memory: memory.MemoryStore | None = None
         self._memory_failed = False

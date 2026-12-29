@@ -189,6 +189,7 @@ DEFAULT_CONFIG: dict = {
     "lang": False,                 # b2: D8 (d8lang library) in prompts; off = byte-identical prompts
     "lang_version": None,          # D8 codebook version (None = the library's default)
     "lang_frozen": False,          # b3: encode member turns to D8 for FROZEN rounds (needs lang + lang_encoder)
+    "lang_frozen_form": "d8",      # b3: "d8" or "terse" (terse-English control arm, same encoder and checks)
     "lang_encoder": "",            # b3: the member that encodes (must pass the start probe)
     "lang_min_chars": 800,         # b3: shorter turns stay English
     "lang_max_ratio": 0.85,        # b3: encoder probe must reach this median D8/English byte ratio

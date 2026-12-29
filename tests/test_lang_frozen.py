@@ -95,6 +95,29 @@ class FrozenD8(fakes.TempHome):
         self.assertIsInstance(r.compactor, lang.FrozenEncoder)
         self.assertTrue(any("compact is ignored" in n for n in r.notes))
 
+    def test_terse_control_arm(self):
+        def terse_enc(prompt, *a):
+            if '{"terse": "..."}' not in prompt:
+                return reader(prompt)
+            text = prompt.split("=== MESSAGE\n", 1)[1]
+            return json.dumps({"terse": "Short: " + " ".join(atoms.extract(text)) + " not" * atoms.negations(text)
+                               + " may" * atoms.hedges(text)})
+        r, caller = self.mk({"lead": reader, "m1": terse_enc, "m2": reader}, lang=False, lang_frozen_form="terse")
+        for _ in range(3):
+            r.round()
+            r.compactor.pump()
+        self.assertEqual(r.compactor.state, "on", r.compactor.why)
+        head, _ = r.frozen.head(10 ** 9)
+        self.assertIn(lang.TERSE_MARK, head)
+        self.assertNotIn("D8 LANGUAGE", r.shared_prefix())                  # no codebook in the terse arm
+        self.assertFalse(any("Read these D8 memory items" in c["prompt"] for c in caller.calls))
+
+    def test_target_rounds_read_at_decision_time(self):
+        r, _ = self.mk(_target_rounds=None)
+        r.cfg["_target_rounds"] = 2                                         # one-shot sets it after the room exists
+        r.round()
+        self.assertIn("planned rounds 2 < 3", r.compactor.why)
+
     def test_readback_grader(self):
         self.assertTrue(lang.readback_ok(reader("Read these D8 memory items")))
         self.assertFalse(lang.readback_ok(bad_reader("Read these D8 memory items")))
