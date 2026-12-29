@@ -85,6 +85,39 @@ class Building(fakes.TempHome):
         self.assertEqual(room.caller.names(), ["lead", "m2"])
         self.assertTrue(room.caller.calls[-1]["can_write"])
 
+    def test_mid_edit_net_drop_hands_off_not_retries(self):   # trio 2026-12-28 D
+        from dtv8.limits import slow_link_error
+        msg = "Connection reset by peer"
+        self.assertTrue(slow_link_error(msg))
+        target = self.project / "half.txt"
+
+        def lead_dies_mid_edit(p, w, c, n):
+            target.write_text("half-edited")
+            raise RuntimeError(msg)
+        cfg = fakes.make_cfg()
+        cfg["leader_backups"] = ["m1", "m2"]
+        room = self.room(cfg, fakes.FakeCaller({"lead": lead_dies_mid_edit}))
+        room.last_plan = "plan"
+        self.assertTrue(room.build())
+        self.assertEqual(room.caller.names(), ["lead", "m1"])    # no second try by the same writer
+        self.assertFalse(target.exists())                        # backup built on the restored files
+
+    def test_mid_edit_net_drop_retries_when_no_backup(self):
+        msg = "Connection reset by peer"
+        target = self.project / "half.txt"
+
+        def flaky(p, w, c, n):
+            if n == 1:
+                target.write_text("half-edited")
+                raise RuntimeError(msg)
+            return "done"
+        cfg = fakes.make_cfg()
+        cfg["leader_backups"] = []
+        room = self.room(cfg, fakes.FakeCaller({"lead": flaky}))
+        room.last_plan = "plan"
+        self.assertTrue(room.build())
+        self.assertEqual(room.caller.names(), ["lead", "lead"])  # nobody to hand to: old rollback + retry
+
     def test_explicit_hands_off_builder_refused(self):
         cfg = fakes.make_cfg()
         cfg["agents"]["m1"]["hands_on"] = False

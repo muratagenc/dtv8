@@ -1,7 +1,7 @@
 {
   "$schema": "../schema/model.schema.json",
   "name": "gemini-carbon",
-  "label": "Gemini 4 Carbon (agy · free)",
+  "label": "Gemini 4 Carbon (agy \u00b7 free)",
   "kind": "cli",
   "type": "cli",
   "enabled": true,
@@ -10,7 +10,7 @@
     "--model",
     "gemini-4-carbon-high",
     "--settings",
-    "{\"toolPermission\": \"strict\", \"permissions\": {\"allow\": [\"read_file(/)\"], \"deny\": [\"read_file(~/.config/sharedlib)\", \"read_file(~/.config/debating)\", \"read_file(~/.config/dtv2)\", \"read_file(~/.config/dtv3)\", \"read_file(~/.config/dtv4)\", \"read_file(~/.ssh)\", \"read_file(~/.gnupg)\"]}}",
+    "{\"toolPermission\": \"strict\", \"permissions\": {\"allow\": [\"read_file(/)\"], \"deny\": [\"read_file(~/.config/sharedlib)\", \"read_file(~/.config/debating)\", \"read_file(~/.config/dtv2)\", \"read_file(~/.config/dtv3)\", \"read_file(~/.config/dtv4)\", \"read_file(~/.ssh)\", \"read_file(~/.gnupg)\", \"read_file(~/.config/dtv5)\", \"read_file(~/.config/dtv6)\", \"read_file(~/.config/dtv7)\", \"read_file(~/.config/dtv8)\"]}}",
     "-p",
     "{prompt}"
   ],

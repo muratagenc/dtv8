@@ -1046,6 +1046,11 @@ Rules:
         def before_retry() -> bool:
             if not self.describe_changes(state["before"]):
                 return True
+            if mode == "build" and cp is not None and getattr(self, "_handoff_ready", False):
+                # trio 2026-12-28 D: first mid-edit crash -> no retry by the same writer; build() restores the
+                # checkpoint and hands the build to the next leader
+                warn(f"{name} stopped mid-edit; handing the build to the next leader instead of retrying.")
+                return False
             if cp is None:
                 warn(f"{name} changed files and there is no checkpoint to go back to: not retrying on half-edited files.")
                 return False
@@ -1428,12 +1433,21 @@ Implement the agreed plan in the project folder now. {extra}
         self.last_builder = b
         if self.progress is not None:
             self.progress.update(phase="build", stage="build", speaker=f"{b} building")
-        ok = self.turn(b, prompt, "build", "build", "is building…") is not None
+        leader_mode = was_lead and (builder or self.cfg["builder"]) == "leader"
+        if leader_mode:                                   # is there someone to hand a half-done build to?
+            self.lead_skip.add(b)
+            nxt0 = self.leader(need_hands=True)
+            self.lead_skip.discard(b)
+            self._handoff_ready = bool(nxt0 and nxt0 != b)
+        try:
+            ok = self.turn(b, prompt, "build", "build", "is building…") is not None
+        finally:
+            self._handoff_ready = False
         self.last_build_cp = self.last_turn_cp            # the id checkpoint() really returned (or None)
         if ok:
             self.persist()
             return True
-        if was_lead and (builder or self.cfg["builder"]) == "leader":
+        if leader_mode:
             self.lead_skip.add(b)
             nxt = self.leader(need_hands=True)
             if nxt and nxt != b:

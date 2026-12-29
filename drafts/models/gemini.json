@@ -10,7 +10,7 @@
     "--model",
     "gemini-helium-high",
     "--settings",
-    "{\"toolPermission\": \"strict\", \"permissions\": {\"allow\": [\"read_file(/)\"]}}",
+    "{\"toolPermission\": \"strict\", \"permissions\": {\"allow\": [\"read_file(/)\"], \"deny\": [\"read_file(~/.config/sharedlib)\", \"read_file(~/.config/debating)\", \"read_file(~/.config/dtv2)\", \"read_file(~/.config/dtv3)\", \"read_file(~/.config/dtv4)\", \"read_file(~/.config/dtv5)\", \"read_file(~/.config/dtv6)\", \"read_file(~/.config/dtv7)\", \"read_file(~/.config/dtv8)\", \"read_file(~/.ssh)\", \"read_file(~/.gnupg)\"]}}",
     "-p",
     "{prompt}"
   ],
@@ -38,5 +38,5 @@
   "ui": {
     "color": 33
   },
-  "install": "curl -fsSL https://antigravity.google/cli/install.sh | bash ; then run `agy` once → Google OAuth"
+  "install": "curl -fsSL https://antigravity.google/cli/install.sh | bash ; then run `agy` once \u2192 Google OAuth"
 }

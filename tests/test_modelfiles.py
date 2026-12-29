@@ -47,7 +47,17 @@ class T(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{srv.server_address[1]}"
         try:
-            self.assertIn("Debate team", urllib.request.urlopen(base + "/").read().decode())
+            self.assertIn("Debate team", urllib.request.urlopen(f"{base}/?t={tok}").read().decode())
+            for bad_url in (base + "/", base + "/?t=wrong", base + "/api/team", f"{base}/api/team?t={tok}x"):
+                with self.assertRaises(urllib.error.HTTPError) as cm: urllib.request.urlopen(bad_url)
+                self.assertEqual(cm.exception.code, 403)
+            for bad_host in ("evil.example:80", f"evil.example:{srv.server_address[1]}"):   # DNS rebinding
+                r = urllib.request.Request(f"{base}/?t={tok}", headers={"Host": bad_host})
+                with self.assertRaises(urllib.error.HTTPError) as cm: urllib.request.urlopen(r)
+                self.assertEqual(cm.exception.code, 403)
+                r = urllib.request.Request(base + "/api/set", json.dumps({"name": "b", "enabled": False}).encode(),
+                                           {"X-Token": tok, "Host": bad_host})
+                with self.assertRaises(urllib.error.HTTPError): urllib.request.urlopen(r)
             req = urllib.request.Request(base + "/api/set", json.dumps({"name": "b", "enabled": True}).encode(), {"X-Token": tok})
             urllib.request.urlopen(req)
             team = json.load(urllib.request.urlopen(f"{base}/api/team?t={tok}"))["team"]
@@ -56,6 +66,19 @@ class T(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError): urllib.request.urlopen(bad)
         finally:
             srv.shutdown(); srv.server_close()
+
+    def test_agy_model_file_is_safe_and_portable(self):   # backlog 6c
+        from dtv8.config import agy_reads_everything
+        from pathlib import Path
+        a = {"type": "cli", "enabled": True,
+             "debate_cmd": ["agy", "--settings", json.dumps({"toolPermission": "strict",
+                                                             "permissions": {"allow": ["read_file(/)"]}}), "-p", "{prompt}"]}
+        mf.export_models(self.home, {"g": a})
+        raw = (mf.models_dir(self.home) / "g.json").read_text()
+        self.assertNotIn(str(Path.home()), raw)                  # no user name in the file
+        self.assertIn("read_file(~/.ssh)", raw)                  # deny rules written into the file itself
+        agents, _ = mf.load_model_files(self.home)
+        self.assertFalse(agy_reads_everything(agents["g"]["debate_cmd"]))   # loaded: every secret folder denied
 
     def test_default_team_exports(self):
         self.assertTrue(mf.export_models(self.home, TEAM))

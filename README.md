@@ -23,22 +23,22 @@ It is a **100% drop-in replacement** for `debating` (v1), `dtv2`, and `dtv3`: th
 
 ```bash
 # Interactive room (type /help for commands including /preflight, /usage, /factcheck, /pretest, /quality, /effort)
-python3 ~/swhouse/projects/dtv8/dtv8.py ~/myproject
+python3 ~/dtv8/dtv8.py ~/myproject
 
 # Full one-shot with v4 upgrades
-python3 ~/swhouse/projects/dtv8/dtv8.py ~/myproject \
+python3 ~/dtv8/dtv8.py ~/myproject \
   --ask @brief.md --pretest auto --rounds 2 --fact-check --consensus \
   --build --verify-strict --max-fix-loops 2 --test "python3 -m unittest discover -s tests" \
   --effort auto --quality-weights --notify --off qwen,fable --wait-on-limit
 
 # Quick small fix (2-3 members, 1 round)
-python3 ~/swhouse/projects/dtv8/dtv8.py ~/myproject \
+python3 ~/dtv8/dtv8.py ~/myproject \
   --ask "Fix the typo in README.md" --effort small --consensus --build
 ```
 
 Optional shortcut (does **not** touch live `debating` or `dtv3`):
 ```bash
-ln -s ~/swhouse/projects/dtv8/dtv8.py ~/.local/bin/dtv8
+ln -s ~/dtv8/dtv8.py ~/.local/bin/dtv8
 ```
 
 ### Subcommands
@@ -89,7 +89,7 @@ A restore guard puts back, word for word, every sentence whose file:line cite, n
 ## Checking that it works
 
 ```bash
-cd ~/swhouse/projects/dtv8
+cd ~/dtv8
 python3 -m compileall -q dtv8 dtv8.py tests
 python3 -m unittest discover -s tests -v
 python3 dtv8.py bench --mode dry --engines v1,dtv8        # harness check only; numbers are simulated

@@ -15,6 +15,7 @@ import re
 import secrets
 import shutil
 import threading
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -34,6 +35,38 @@ def kind_of(agent: dict) -> str:
     return "paid"
 
 
+_CMD_KEYS = ("debate_cmd", "probe_cmd", "build_cmd")
+
+
+def _map_cmds(a: dict, fn) -> dict:
+    return {k: ([fn(x) if isinstance(x, str) else x for x in v] if k in _CMD_KEYS and isinstance(v, list) else v)
+            for k, v in a.items()}
+
+
+def _home_rules_out(x: str) -> str:
+    """read_file(/home/<user>/...) -> read_file(~/...): files hold no user name and work on any machine."""
+    return x.replace(f"read_file({Path.home()}/", "read_file(~/")
+
+
+def _home_rules_in(x: str) -> str:
+    return x.replace("read_file(~/", f"read_file({Path.home()}/")
+
+
+def portable_agent(a: dict) -> dict:
+    """What a model file stores: agy whole-disk reads carry their secret-folder deny rules (safe on their own,
+    backlog 6c), with ~ in place of the home folder."""
+    from .config import _settings_index, agy_reads_everything, harden_agy_settings
+    out = dict(a)
+    for k in _CMD_KEYS:
+        cmd = out.get(k)
+        if isinstance(cmd, list) and agy_reads_everything(cmd):
+            cmd = list(cmd)
+            i = _settings_index(cmd)
+            cmd[i] = harden_agy_settings(cmd[i])
+            out[k] = cmd
+    return _map_cmds(out, _home_rules_out)
+
+
 def load_model_files(home: Path) -> tuple[dict, list[str]]:
     """Returns ({name: agent}, notes). Bad files are skipped with a note, never fatal."""
     d, agents, notes = models_dir(home), {}, []
@@ -48,7 +81,7 @@ def load_model_files(home: Path) -> tuple[dict, list[str]]:
             if not _NAME.match(str(name)):
                 raise ValueError(f"bad name {name!r}")
             a["enabled"] = bool(a.get("enabled", False))
-            agents[name] = a
+            agents[name] = _map_cmds(a, _home_rules_in)
         except (OSError, ValueError) as e:
             notes.append(f"skipped model file {f.name}: {e}")
     return agents, notes
@@ -76,7 +109,7 @@ def export_models(home: Path, agents: dict, overwrite: bool = False) -> list[str
             continue
         if p.exists():
             shutil.copy2(p, p.with_name(f"{p.name}.bak-{dt.datetime.now():%Y%m%d-%H%M%S}"))
-        atomic_write(p, json.dumps({"name": name, **a}, indent=2))
+        atomic_write(p, json.dumps({"name": name, **portable_agent(a)}, indent=2))
         made.append(name)
     return made
 
@@ -141,16 +174,30 @@ def make_server(home: Path, leader: str = "", port: int = 0) -> tuple[ThreadingH
             self.end_headers()
             self.wfile.write(b)
 
+        def _host_ok(self) -> bool:
+            # DNS-rebinding guard: only answer requests addressed to this loopback server itself
+            port = self.server.server_address[1]
+            return (self.headers.get("Host") or "").lower() in {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+        def _tok_ok(self, given) -> bool:
+            return isinstance(given, str) and secrets.compare_digest(given.encode(), token.encode())
+
         def do_GET(self):
-            if self.path.split("?")[0] == "/":
+            if not self._host_ok():
+                return self._send(403, '{"error":"forbidden host"}')
+            u = urlsplit(self.path)
+            t = (parse_qs(u.query).get("t") or [None])[0]
+            if u.path not in ("/", "/api/team"):
+                return self._send(404, '{"error":"not found"}')
+            if not self._tok_ok(t):                  # the page itself carries the write token: token needed to load it
+                return self._send(403, '{"error":"forbidden"}')
+            if u.path == "/":
                 self._send(200, PAGE.replace("__TOKEN__", token), "text/html; charset=utf-8")
-            elif self.path.startswith("/api/team") and f"t={token}" in self.path:
-                self._send(200, json.dumps({"team": team_view(home, leader)}))
             else:
-                self._send(404, '{"error":"not found"}')
+                self._send(200, json.dumps({"team": team_view(home, leader)}))
 
         def do_POST(self):
-            if self.path != "/api/set" or self.headers.get("X-Token") != token:
+            if not self._host_ok() or self.path != "/api/set" or not self._tok_ok(self.headers.get("X-Token")):
                 return self._send(403, '{"error":"forbidden"}')
             try:
                 n = int(self.headers.get("Content-Length") or 0)
@@ -188,7 +235,7 @@ def team_main(argv: list[str]) -> int:
             print("No model files yet. Run `dtv8 team export` first.")
             return 2
         srv, token = make_server(home, leader)
-        print(f"Team picker: http://127.0.0.1:{srv.server_address[1]}/   (Ctrl+C to stop)")
+        print(f"Team picker: http://127.0.0.1:{srv.server_address[1]}/?t={token}   (Ctrl+C to stop; keep this link private)")
         try:
             srv.serve_forever()
         except KeyboardInterrupt:
