@@ -344,11 +344,23 @@ def one_shot(room: Room, args) -> int:
         print("  At the table: " + ", ".join(room.active()), flush=True)
     lock = session_lock(room.log_path)
     try:
-        res = execute(room, opts, text)
+        if getattr(args, "brainstorm", False):
+            res = brainstorm_one_shot(room, args, text)
+        else:
+            res = execute(room, opts, text)
     finally:
         if lock:
             lock.release()
     return finish(room, args, res)
+
+
+def brainstorm_one_shot(room: Room, args, text: str) -> DebateResult:
+    from . import brainstorm
+    out = brainstorm.run(room, text, rounds=args.rounds, speaker=args.as_name or room.cfg.get("user_name", "user"))
+    res = result_from(room, 0 if out["ideas"] else 1, error=None if out["ideas"] else "no idea got enough ratings")
+    res.brainstorm = out
+    res.consensus = out["synthesis"]
+    return res
 
 
 def finish(room, args, res: DebateResult) -> int:
@@ -374,6 +386,9 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--ask", metavar="TEXT", help="one-shot: post TEXT (or @file) as the lead, run the round(s), exit")
     ap.add_argument("--rounds", type=int, default=1, help="one-shot: debate rounds before the consensus (at least 1)")
     ap.add_argument("--consensus", action="store_true", help="one-shot: then the moderator's consensus")
+    ap.add_argument("--brainstorm", action="store_true",
+                    help="one-shot: brainstorm instead of debate: ideas (round 1, blind), build on them, score; "
+                         "ranked list + synthesis. Read-only; needs --rounds >= 3 (default 3)"),
     ap.add_argument("--build", action="store_true", help="one-shot: then the builder applies the consensus plan")
     ap.add_argument("--test", metavar="CMD", help="one-shot: then run this test command")
     ap.add_argument("--off", default="", help="members to leave out this session, comma-separated")
@@ -432,6 +447,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         ap.error("--max-fix-loops must be 0 or more")
     if args.ask and args.resume:
         ap.error("--resume and --ask can't be combined (the brief is already in the resumed session)")
+    if args.brainstorm:
+        if not args.ask:
+            ap.error("--brainstorm needs --ask (one-shot mode)")
+        if not args._rounds_explicit:
+            args.rounds = 3
+        if args.rounds < 3:
+            ap.error("--brainstorm needs --rounds 3 or more (diverge, build, converge)")
+        bad = [f for f, on in (("--build", args.build), ("--verify", args.verify), ("--verify-strict", args.verify_strict),
+                               ("--test", args.test), ("--max-fix-loops", args.max_fix_loops),
+                               ("--allow-test-edits", args.allow_test_edits), ("--pretest", args.pretest),
+                               ("--fact-check", args.fact_check), ("--consensus", args.consensus)) if on]
+        if bad:
+            ap.error(f"--brainstorm is read-only and writes its own synthesis: can't be combined with {', '.join(bad)}")
     if args.resume_force and not args.resume:
         ap.error("--resume-force needs --resume")
     if not (args.ask or args.resume):
