@@ -278,8 +278,13 @@ class Room:
         if time.time() < until:
             return True
         # b0.1 ruling 7: a pure read. With probing on, only a live probe lifts a pause (the clock never does);
-        # with probing off, a passed time just reads as "not paused" (the stale entry is harmless).
-        return probe.enabled(self.cfg)
+        # with probing off, a passed time just reads as "not paused" (the stale entry is harmless; pause_account
+        # re-pauses it on the next limit). Release review 2026-12-29: an account none of whose members can be probed
+        # (CLI without probe_cmd) is released by the clock, else it would stay out forever.
+        if not probe.enabled(self.cfg):
+            return False
+        prober = getattr(self, "prober", None)
+        return prober is None or prober.can_probe(acct)
 
     def probe_paused(self, accounts: list[str] | None = None, *, force: bool = False) -> list[dict]:
         """b0.1: one tiny live call per paused account (interval / cap per account, see probe.py). Lifts the pause
