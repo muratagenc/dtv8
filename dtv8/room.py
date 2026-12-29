@@ -1274,8 +1274,9 @@ Rules:
             warn("No agents are ready. Run /doctor to see what's missing.")
             return
         self.round_no += 1
-        if self.round_no == 1 and isinstance(self.compactor, lang.FrozenEncoder):
-            self.compactor.start()               # b3: encoder + read-back probes in the background
+        if isinstance(self.compactor, lang.FrozenEncoder):
+            self.compactor.start()               # b3: encoder + read-back probes in the background; once per
+            #                                      session (start() is idempotent), also when a resume starts at round >= 2
         self.freeze_rounds()                     # b3/A2: rounds <= round_no-2 frozen once, before any prompt
         self.round_ok = set()
         self.lead_skip = set()
