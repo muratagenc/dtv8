@@ -122,6 +122,10 @@ class FrozenD8(fakes.TempHome):
         self.assertTrue(lang.readback_ok(reader("Read these D8 memory items")))
         self.assertFalse(lang.readback_ok(bad_reader("Read these D8 memory items")))
         self.assertFalse(lang.readback_ok("no json"))
+        self.assertTrue(lang.readback_ok('{"unsettled": ["f1", "m9"], "verified_cite": "config.py:31-35", '
+                                         '"retry_raised_by": "m1", "cap_seconds": 60}'))   # ids without # (live 23:32)
+        self.assertFalse(lang.readback_ok('{"unsettled": ["f1", "f2"], "verified_cite": "config.py:31-35", '
+                                          '"retry_raised_by": "m1", "cap_seconds": 60}'))
         self.assertTrue(lang.readback_ok("Sure:\n" + reader("Read these D8 memory items").replace("60", "60.0")))
 
 

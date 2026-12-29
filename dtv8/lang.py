@@ -121,7 +121,8 @@ def readback_ok(reply: str) -> bool:
         if not isinstance(d, dict):
             continue
         try:
-            return ({str(x) for x in d.get("unsettled") or []} == READBACK_EXPECT["unsettled"]
+            ids = {"#" + str(x).strip().lstrip("#").lower() for x in d.get("unsettled") or []}   # "#f1" or "f1"
+            return (ids == READBACK_EXPECT["unsettled"]
                     and str(d.get("verified_cite")).strip() == READBACK_EXPECT["verified_cite"]
                     and str(d.get("retry_raised_by")).strip() == READBACK_EXPECT["retry_raised_by"]
                     and float(d.get("cap_seconds")) == READBACK_EXPECT["cap_seconds"])
