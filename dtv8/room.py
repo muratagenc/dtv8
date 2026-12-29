@@ -442,6 +442,8 @@ class Room:
             "budget_remaining_s": None, "stats": {k: dict(v) for k, v in self.stats.items()},
             "result": self.result,
             "frozen": [dict(m) for m in self.frozen.manifest], "frozen_files": self.frozen_files,
+            **({"brainstorm_turns": [list(t) for t in self.brainstorm_ledger.turns]}
+               if getattr(self, "brainstorm_ledger", None) is not None else {}),
         }
 
     def persist(self) -> None:

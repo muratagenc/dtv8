@@ -76,6 +76,7 @@ class Ledger:
     malformed_by: dict = dataclasses.field(default_factory=dict)     # member -> malformed lines
     same_marks: dict = dataclasses.field(default_factory=dict)       # (low, high) -> [members]
     turns: list = dataclasses.field(default_factory=list)            # [author, round, text, max_new] as ingested
+    last_parsed: int = 0                                             # valid lines in the last add_turn
 
     def next_id(self) -> str:
         return f"#i{len(self.ideas) + 1}"
@@ -92,9 +93,12 @@ class Ledger:
         """Parse one member turn; returns the ids of new ideas. Scores on one's own ideas are ignored."""
         self.turns.append([author, round_no, text or "", max_new])
         new: list[str] = []
+        bad0 = self.malformed
+        starts = 0
         for line in (text or "").splitlines():
             if not _STARTS.match(line):
                 continue
+            starts += 1
             m = _IDEA.match(line)
             if m:
                 if max_new is not None and len(new) >= max_new:
@@ -136,6 +140,7 @@ class Ledger:
                         it.top_voters.append(author)
                 continue
             self._bad(author)
+        self.last_parsed = starts - (self.malformed - bad0)
         return new
 
     def _bad(self, author: str | None) -> None:
@@ -268,3 +273,175 @@ def _cut(s: str, n: int | None) -> str:
 
 def _clean(s: str) -> str:
     return " ".join((s or "").replace("**", "").split()).strip(" .")
+
+
+# ====================================================================================================== room wiring
+DEFAULT_CRITERIA = ("value", "feasibility", "novelty")
+
+DIVERGE = """=== BRAINSTORM, ROUND 1 (diverge): YOUR TURN, {name} ===
+Propose up to {n} distinct ideas for the brief above. One idea per line, exactly in this form:
+IDEA: <short title> — <one sentence: what it is and why it helps>
+Example line: IDEA: Append-only log — write each change to a log and compact it nightly, so a crash never loses data.
+Rules: no criticism of anyone's ideas in this round. You answer independently: the other members are writing at the
+same time and you will not see their ideas before you finish. Do not modify files or run commands."""
+
+BUILD = """{ledger}
+
+=== BRAINSTORM, ROUND {k} (build): YOUR TURN, {name} ===
+Add up to {n} NEW ideas that extend or combine the ideas above (cite the ids you build on), one per line:
+IDEA from #i3+#i7: <short title> — <one sentence>
+A completely new idea is fine too: IDEA: <short title> — <one sentence>
+If two listed ideas are really the same, add a line: SAME: #i4 = #i9
+Rules: do not repeat listed ideas; no criticism yet. The other members write at the same time. Do not modify files or
+run commands."""
+
+TOP = """{ledger}
+
+=== BRAINSTORM, ROUND {k} (vote): YOUR TURN, {name} ===
+Pick the {n} best ideas above that you did NOT author{own}. Write exactly one line:
+TOP: #i3, #i7, #i12
+Do not modify files or run commands."""
+
+SCORE = """{ledger}
+
+=== BRAINSTORM, ROUND {k} (score): YOUR TURN, {name} ===
+Criteria: {criteria} (1 = poor, 5 = excellent).
+For EACH idea in the list above that you did NOT author{own}, write one line with {nc} numbers in that order and a
+short reason for and against:
+SCORE #i3: 4 3 5 — <reason for; reason against>
+{top}Do not modify files or run commands."""
+
+RETRY = ("\n\nYour last answer had no line in the required form. Answer again using ONLY the line forms shown above, "
+         "one item per line.")
+
+SYNTH = """=== BRAINSTORM RESULT (ranked by code from the members' scores; do not reorder) ===
+{rows}
+
+=== TASK ===
+Write the team's brainstorm synthesis. Go through the top {n} ideas IN THIS ORDER, keeping each id (e.g. #i3) in its
+heading. For each: what it is, the strongest reason for and the strongest reason against (from the members' SCORE
+reasons), and the main dissent. If you think the ranking is wrong, add one short note at the end, marked
+"Moderator note:"; do not change the order. Do not modify files."""
+
+
+def _reply(room, name: str, round_no: int) -> str | None:
+    for e in reversed(room.transcript):
+        if e.get("speaker") == name and e.get("round") == round_no and e.get("kind") == "msg" and not e.get("human"):
+            return e.get("text") or ""
+    return None
+
+
+def _phase(room, L: Ledger, names: list[str], round_no: int, prompt_for, label: str, *, max_new: int | None = None,
+           stats: dict) -> None:
+    """All members answer at the same time (blind within the round); each reply is parsed into the ledger, and a
+    member whose reply has no valid line is asked once more."""
+    room.round_no = round_no
+    prompts = {n: room.assemble(n, prompt_for(n)) for n in names}
+    late, why, _ = room._run_concurrent(names, prompts, room.cfg.get("blind_deadline", 1800), label)
+    room._wait_late(late)
+    for n in names:
+        text = _reply(room, n, round_no)
+        if text is None:
+            continue
+        L.add_turn(n, round_no, text, max_new=max_new)
+        if L.last_parsed == 0:
+            stats["retries"] = stats.get("retries", 0) + 1
+            before = len(room.transcript)
+            late, _, _ = room._run_concurrent([n], {n: prompts[n] + RETRY}, room.cfg.get("blind_deadline", 1800),
+                                              f"{n}: asked again for the line forms…")
+            room._wait_late(late)
+            again = _reply(room, n, round_no) if len(room.transcript) > before else None
+            if again is not None:
+                L.add_turn(n, round_no, again, max_new=max_new)
+
+
+def _subset_block(L: Ledger, ids: list[str], max_bytes: int) -> str:
+    sub = Ledger()
+    sub.ideas = {i: L.ideas[i] for i in ids}
+    return sub.block(max_bytes=max_bytes)
+
+
+def order_ok(text: str, ids: list[str]) -> bool:
+    """True when the synthesis mentions the ranked ids in the code's order (first mention of each)."""
+    pos = []
+    for i in ids:
+        m = re.search(re.escape(i) + r"(?!\d)", text or "")
+        if not m:
+            return False
+        pos.append(m.start())
+    return pos == sorted(pos)
+
+
+def run(room, brief: str, *, rounds: int = 3, speaker: str = "user") -> dict:
+    """One brainstorm session: diverge (round 1), build (rounds 2..R-1), converge (round R: scores, or TOP votes
+    then scores on a shortlist when there are many ideas), ranking by code, synthesis by the moderator.
+    Read-only throughout (every member call is a read-only call)."""
+    from .ui import info, warn
+    cfg = room.cfg
+    crit = [str(x) for x in (cfg.get("brainstorm_criteria") or DEFAULT_CRITERIA)]
+    n_ideas = int(cfg.get("brainstorm_ideas") or 5)
+    n_more = int(cfg.get("brainstorm_more") or 3)
+    n_top = int(cfg.get("brainstorm_top") or 5)
+    short_n = int(cfg.get("brainstorm_shortlist") or 12)
+    max_bytes = int(cfg.get("brainstorm_block_bytes") or 4000)
+    L = Ledger(max_ideas=int(cfg.get("brainstorm_max_ideas") or 30), criteria=len(crit))
+    room.brainstorm_ledger = L
+    room.phase = "brainstorm"
+    stats: dict = {}
+    names = room._seat_filter(room.active())
+    room.add(speaker, brief or "", human=True, round_no=1)
+
+    def own(n: str) -> str:
+        mine = [i for i in L.live() if n in L.ideas[i].authors]
+        return f" (yours: {', '.join(mine)})" if mine else ""
+
+    _phase(room, L, names, 1, lambda n: DIVERGE.format(name=n, n=n_ideas), "brainstorm round 1: diverge…",
+           max_new=n_ideas, stats=stats)
+    k = 1
+    for k in range(2, max(3, rounds)):
+        _phase(room, L, names, k, lambda n, k=k: BUILD.format(ledger=L.block(max_bytes), k=k, name=n, n=n_more),
+               f"brainstorm round {k}: build…", max_new=n_more, stats=stats)
+    k += 1
+    shortlist = L.live()
+    if len(shortlist) > short_n:
+        _phase(room, L, names, k, lambda n: TOP.format(ledger=L.block(max_bytes), k=k, name=n, n=n_top, own=own(n)),
+               f"brainstorm round {k}: vote…", stats=stats)
+        shortlist = L.shortlist(short_n)
+        k += 1
+        top_line = ""
+    else:
+        top_line = f"Then one line naming your top {n_top} ideas that you did not author: TOP: #i3, #i7, #i12\n"
+    _phase(room, L, names, k, lambda n: SCORE.format(ledger=_subset_block(L, shortlist, max_bytes), k=k, name=n,
+                                                     criteria=", ".join(crit), nc=len(crit), own=own(n), top=top_line),
+           f"brainstorm round {k}: score…", stats=stats)
+    ranked, thin = L.ranked(min_raters=2, members=len(names))
+    top_ids = [r["id"] for r in ranked[:n_top]]
+    synthesis, ok = None, None
+    if ranked:
+        rows = []
+        for r in ranked[:max(n_top, 10)]:
+            it = L.ideas[r["id"]]
+            why = "; ".join(f"{m}: {t}" for m, t in it.reasons.items())
+            rows.append(f"{r['rank']}. {r['id']} {r['title']} — {r['text']} | score {r['score']} from {r['raters']} "
+                        f"raters, {r['top_votes']} TOP votes | by {', '.join(r['authors'])}"
+                        + (f" | reasons: {why}" if why else ""))
+        mod = room.pick(cfg["moderator"])
+        if mod:
+            room.phase = "synthesis"
+            synthesis = room.turn(mod, room.assemble(mod, SYNTH.format(rows="\n".join(rows), n=len(top_ids))),
+                                  "readonly", "consensus", "is writing the brainstorm synthesis…", pin=True)
+            ok = order_ok(synthesis or "", top_ids) if synthesis else None
+            if ok is False:
+                warn("The synthesis does not follow the ranked order; the ranked list in the result is the record.")
+        room.last_plan = synthesis
+    else:
+        warn("No idea got enough ratings to be ranked.")
+    room.phase = "done"
+    info(f"  brainstorm: {len(L.live())} ideas, {len(ranked)} ranked, {L.malformed} malformed lines, "
+         f"{L.rejected_over_cap} over the cap")
+    return {"criteria": crit, "ideas": ranked, "not_enough_ratings": thin, "shortlist": shortlist,
+            "synthesis": synthesis, "synthesis_order_ok": ok, "pending_same": L.pending_same(),
+            "malformed_lines": L.malformed, "malformed_by": dict(L.malformed_by),
+            "rejected_over_cap": L.rejected_over_cap, "wrong_score_count": L.wrong_score_count,
+            "self_scores_ignored": L.self_scores_ignored, "retries": stats.get("retries", 0),
+            "rounds_completed": k}

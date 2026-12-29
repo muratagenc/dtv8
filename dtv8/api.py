@@ -58,9 +58,12 @@ class DebateResult:
     quality_record: dict | None = None
     weighted_tally: dict | None = None
     vote_weights: dict | None = None
+    brainstorm: dict | None = None          # brainstorm mode only (ranked ideas etc.)
 
     def to_dict(self) -> dict:
         d = dataclasses.asdict(self)
+        if d.get("brainstorm") is None:      # brainstorm off: --json output unchanged
+            d.pop("brainstorm", None)
         # b6: omit opt-in weighted vote fields when the flag is off so --json stays drop-in.
         if d.get("weighted_tally") is None:
             d.pop("weighted_tally", None)
@@ -559,6 +562,9 @@ def load_resume(home: Path, spec: str) -> tuple[Path, dict, str]:
     md = find_session(Path(home) / "sessions", spec)
     state, which = StateStore.for_log(md).load()
     check_log(state, md)
+    if "brainstorm_turns" in state:          # brainstorm v1: its ledger is saved, but resume is not wired yet
+        raise StateError("this is a brainstorm session; --resume of brainstorm sessions is not supported yet "
+                         "(its turns are saved in the state file under brainstorm_turns)")
     return md, state, which
 
 
