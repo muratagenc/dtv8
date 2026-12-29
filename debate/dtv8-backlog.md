@@ -45,3 +45,5 @@ exactly); turns >= lang_min_chars encoded in the background; frozen rounds use c
 otherwise; transcript/.md log stay English; sidecar <session>.d8.jsonl has en + d8 + problems per turn; compact is
 ignored when lang_frozen is on. Off = byte-identical (sha checked against previous commit). NEXT: the A/B experiment
 (multi-round tasks, arms English / terse (compact) / D8-at-freeze, wall time primary) before any default-on.
+DONE (noted 2026-12-29 by Claude): item 1 was built in b0.1 (room.probe_paused + probe.py: one tiny live call per paused
+account; lifts the pause on an answer, moves the reset time on a limit reply; commit 6ac99a1 "b0.1 reviewed").
