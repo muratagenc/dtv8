@@ -1,6 +1,7 @@
 """b0.1: live probe of paused accounts (fake members only, mocked clock, no sleeping)."""
 import json
 import time
+from pathlib import Path
 import unittest
 
 import fakes
@@ -314,10 +315,41 @@ class ProbeCapAndErrors(fakes.TempHome):
         finally:
             runner.call_probe.reset(tok)
         self.assertNotIn("Read,Grep", cmd)
-        self.assertIn("", cmd)
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")      # the probe really runs tool-free
         b = {"type": "cli", "debate_cmd": ["other", "-p"]}      # unknown executable: left alone
         config.normalize_agent("opus", b)
         self.assertNotIn("probe_cmd", b)
+
+    def test_backfill_is_keyed_on_executable_not_agent_name(self):  # ruling 8, gap 2
+        from dtv8 import config
+        a = {"type": "cli", "debate_cmd": ["/usr/bin/claude", "-p", "--model", "m2", "--tools", "Read"],
+             "build_cmd": ["claude"]}
+        config.normalize_agent("my-custom-reviewer", a)          # a name that is not in TEAM
+        pc = a["probe_cmd"]
+        self.assertEqual(Path(pc[0]).name, "claude")
+        self.assertEqual(pc[pc.index("--tools") + 1], "")
+        self.assertEqual(pc[pc.index("--model") + 1], "m2")
+        g = {"type": "cli", "debate_cmd": ["grok", "--model", "grok-4.7", "--tools", "Read"]}
+        config.normalize_agent("opus", g)                        # TEAM name of another executable: grok template
+        self.assertEqual(g["probe_cmd"][0], "grok")
+        self.assertEqual(g["probe_cmd"][g["probe_cmd"].index("--tools") + 1], "")
+
+    def test_probe_without_probe_cmd_fails_closed(self):  # ruling 8: never fall back to debate_cmd's tools
+        from dtv8 import runner
+        a = {"type": "cli", "debate_cmd": ["other", "-p", "--tools", "Read"], "build_cmd": ["other"]}
+        tok = runner.call_probe.set({"max_out": 5})
+        try:
+            with self.assertRaises(RuntimeError):
+                runner.build_command(a, "x", False, self.home)
+        finally:
+            runner.call_probe.reset(tok)
+        cmd, _ = runner.build_command(a, "x", False, self.home)  # normal talk turns are unchanged
+        self.assertIn("Read", cmd)
+
+    def test_long_healthy_reply_mentioning_limits_lifts_pause(self):  # the owner 2026-12-28: head-only check
+        txt = "OK. " + "fine " * 120 + " (note: the API has a rate limit; 401 unauthorized means a bad key)"
+        r, mem = self.mk({"opus": lambda *a, **k: txt})
+        self.assertEqual(r.probe_paused()[0]["outcome"], "ok")
 
     def test_long_auth_page_with_exit0_is_not_an_answer(self):  # ruling 6
         r, mem = self.mk({"opus": lambda *a, **k: "Error: 401 Unauthorized " + "x" * 600})
@@ -338,7 +370,7 @@ class ProbeCapAndErrors(fakes.TempHome):
         finally:
             runner.call_probe.reset(tok)
         self.assertNotIn("--add-dir", cmd)
-        self.assertIn("", cmd)
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")
         self.assertNotIn("Read", cmd)
 
     def test_error_rotates_vehicle(self):
@@ -454,6 +486,27 @@ class ProbeRulingGaps(ProbeBase):
         for _ in range(3):
             self.assertTrue(r.is_paused("opus"))
             r.active()
+        self.assertEqual(f.read_bytes(), before)
+        self.assertEqual(caller.names().count("opus"), 0)
+
+    def test_dashboard_standby_doctor_never_write_pause_file(self):  # ruling 7, real entry points
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        from dtv8 import dashboard, standby
+        from dtv8.doctor import doctor_main
+        from dtv8.usage import FILENAME
+        r, caller, mem = self.mk(until_in=-5)
+        f = self.home / FILENAME
+        before = f.read_bytes()
+        cfg = r.cfg
+        dashboard.collect_dashboard_data(self.home, cfg, check_claude_cli=False)
+        dashboard.collect_dashboard_data(self.home, cfg, check_claude_cli=False, probe_live=False)
+        standby.paid_member_down(r, "gemini")
+        standby.update_seat(r)
+        with mock.patch("dtv8.config.load_config", return_value=(cfg, [])), \
+                mock.patch("dtv8.runner.agent_ready", return_value=(True, "ok")), redirect_stdout(io.StringIO()):
+            doctor_main(["--home", str(self.home), "--json", "--no-probe"])
         self.assertEqual(f.read_bytes(), before)
         self.assertEqual(caller.names().count("opus"), 0)
 
@@ -581,7 +634,7 @@ class ProbeFollowUps(fakes.TempHome):
         from dtv8 import doctor
         buf = io.StringIO()
         with mock.patch("dtv8.config.load_config", return_value=(cfg, [])), \
-                mock.patch.object(doctor, "agent_ready", create=True, return_value=(True, "")), \
+                mock.patch("dtv8.runner.agent_ready", return_value=(True, "")), \
                 redirect_stdout(buf):
             doctor.doctor_main(["--home", str(self.home), "--no-probe", "--json"])
         lines = [x for x in json.loads(buf.getvalue())["lines"] if "opus" in x]

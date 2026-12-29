@@ -258,7 +258,10 @@ def _cap_utf8(text: str, max_bytes: int = 120_000) -> str:
 
 def build_command(a: dict, prompt: str, can_write: bool, cwd: Path, read_dirs=()) -> tuple[list[str], str | None]:
     probing = bool(call_probe.get())
-    cmd = list(a["build_cmd"] if can_write else (a.get("probe_cmd") if probing and a.get("probe_cmd") else a["debate_cmd"]))
+    if probing and not can_write and not a.get("probe_cmd"):
+        # b0.1 ruling 8, fail closed: never probe with the talk turn's tools (debate_cmd) when no tool-free cmd exists
+        raise RuntimeError("probe refused: this member has no tool-free probe_cmd")
+    cmd = list(a["build_cmd"] if can_write else (a["probe_cmd"] if probing else a["debate_cmd"]))
     proj = json.dumps(str(cwd))[1:-1]
     cmd = [x.replace("{project}", proj) for x in cmd]          # before {prompt}: the prompt text stays untouched
     if Path(cmd[0]).name == "claude" and not any(x == "--output-format" or x.startswith("--output-format=")

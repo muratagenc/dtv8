@@ -351,9 +351,15 @@ def normalize_agent(name: str, a: dict) -> list[str]:
 def _backfill_probe_cmd(name: str, a: dict) -> list[str]:
     """b0.1 ruling 8: an older/seeded config has no probe_cmd, so a probe would run with the talk turn's workspace
     tools. Copy the tool-free template in memory (same executable only), keeping this agent's own --model."""
-    dcmd, tpl = a.get("debate_cmd"), (TEAM.get(name) or {}).get("probe_cmd")
-    if a.get("probe_cmd") or not isinstance(dcmd, list) or not dcmd or not tpl or Path(dcmd[0]).name != Path(tpl[0]).name:
+    dcmd = a.get("debate_cmd")
+    if a.get("probe_cmd") or not isinstance(dcmd, list) or not dcmd:
         return []
+    exe = Path(str(dcmd[0])).name                  # keyed on the executable, not the agent's name (any name works)
+    tpls = [t["probe_cmd"] for n, t in sorted(TEAM.items(), key=lambda kv: kv[0] != name)
+            if isinstance(t, dict) and t.get("probe_cmd") and Path(t["probe_cmd"][0]).name == exe]
+    if not tpls:
+        return []
+    tpl = tpls[0]
     cmd = list(tpl)
     if "--model" in dcmd and "--model" in cmd and dcmd.index("--model") + 1 < len(dcmd):
         cmd[cmd.index("--model") + 1] = dcmd[dcmd.index("--model") + 1]

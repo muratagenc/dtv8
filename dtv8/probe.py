@@ -31,6 +31,14 @@ def enabled(cfg: dict) -> bool:
     return bool(_cfg(cfg, "probe_paused")) and int(_cfg(cfg, "probe_cap")) > 0
 
 
+def _is_error_reply(text: str) -> bool:
+    """the owner 2026-12-28: a limit / login error printed with exit 0 starts the reply (e.g. a long 401 page); a healthy
+    answer that only mentions "rate limit" further down is an answer. So only the head of a long reply is checked."""
+    t = text.strip()
+    head = t[:SHORT_REPLY]
+    return is_limit_error(head) or is_auth_error(head) or (len(t) < SHORT_REPLY and is_permanent_error(t))
+
+
 class Prober:
     """Holds the per-run interval timestamps and probe counts (memory only: the cap is per run)."""
 
@@ -112,7 +120,7 @@ class Prober:
         if not err:
             if not (text or "").strip():
                 err = "empty reply"
-            elif is_limit_error(text) or is_auth_error(text) or (len(text.strip()) < SHORT_REPLY and is_permanent_error(text)):
+            elif _is_error_reply(text):
                 err = text.strip()          # a CLI that prints "401 unauthorized" / a limit with exit 0 is no answer
         if not err:
             res.update(outcome="ok", reason="answered")
