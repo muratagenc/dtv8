@@ -554,3 +554,9 @@ Built: §1b adaptive skip/stop, §1c `--effort auto` escalation, §3 gemma stand
 - Interval and cap live in memory (per process). Persisting them across runs and `--resume`, reserving one probe
   after the stored time, and parallel probes are open questions for the owner (not built).
 - When the cap is spent and the stored time has passed, the clock lifts the pause; this is logged as `probe_cap`.
+
+## 2026-12-29 release review round 1 (Grok FAIL, Gemini FAIL) -> fixes merged in e83ab8b
+- the owner (phone 356, 17:54): "keep live check": probe_paused stays on by default (b0.1 design); a paused account is
+  released by a live probe, not by the clock. Exception (fix d4adc83): an account with no probeable member is released
+  by the clock.
+- the owner (phone 355, 17:52): option B: fix, re-review, release dtv8, then the researcher's solar-cell test.
