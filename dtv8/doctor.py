@@ -17,6 +17,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from . import lang
 from .config import agy_missing_denies, allowed_tools_gap
 from .proc import run_group
 from .runner import account_of, optional, tool_env
@@ -116,6 +117,10 @@ def run_doctor(room, raw_cfg: dict | None = None, probe_versions: bool = True) -
             msg = f" ! {mod} is not installed: members that need it show as not ready (nothing crashes)."
             lines.append(msg)
             warn(msg)
+    if room.cfg.get("lang") and not lang.available():
+        msg = " ! lang is on but the d8lang library is not installed: prompts stay in English."
+        lines.append(msg)
+        warn(msg)
     for w in config_warnings(raw_cfg if raw_cfg is not None else room.cfg):
         lines.append(" ! " + w)
         warn(" ! " + w)

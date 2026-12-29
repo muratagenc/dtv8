@@ -238,14 +238,15 @@ class MemoryStore:
                                      "ORDER BY c.id DESC LIMIT ?", [f"%{w}%" for w in words] + [k * 4]).fetchall()
         return [r for r in rows if self._live(r)][:k]
 
-    def block(self, query: str, k: int = MAX_K, max_chars: int = MAX_CHARS) -> str:
+    def block(self, query: str, k: int = MAX_K, max_chars: int = MAX_CHARS, line=None) -> str:
+        """`line(row)` renders one row (dtv8.lang.memory_line when lang is on); default: the English line."""
         head = ("Team memory from earlier sessions (status is mechanical: `verified` = the cite was checked "
                 "against the files; `open` = nobody could check it):")
         lines, used = [], len(head) + 1
         with self._lock:
             rows = self.retrieve(query, k)
         for r in rows:
-            ln = f"- [{r[3]}] ({r[1]}; session {r[8] or '?'}; check: {r[5] or '-'}) {r[2]}"
+            ln = line(r) if line else f"- [{r[3]}] ({r[1]}; session {r[8] or '?'}; check: {r[5] or '-'}) {r[2]}"
             ln = ln[:400]
             if used + len(ln) + 1 > max_chars:
                 break

@@ -42,7 +42,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import compact, evidence, memory, prefix, probe, quality, render, standby
+from . import compact, evidence, lang, memory, prefix, probe, quality, render, standby
 from .checkpoints import Checkpoints
 from .plan import Plan, parse_plan
 from .limits import check_reply, is_limit_error, is_permanent_error, parse_limit_reset, slow_link_error
@@ -605,7 +605,9 @@ Speak only as yourself; never write lines for another participant.{extra}"""
         else:
             ff = self.frozen_files or {}
             proj = ff.get("text") or project_listing(self.project)
-        return f"{self.standards()}\n\n=== PROJECT ===\n{self.house_rules()}{proj}\n"
+        out = f"{self.standards()}\n\n=== PROJECT ===\n{self.house_rules()}{proj}\n"
+        d8 = lang.prefix(self.cfg)                # b2: '' when lang is off (byte-identical)
+        return f"{out}\n{d8}\n" if d8 else out
 
     def house_rules(self) -> str:
         """The project's .debating.md, re-read for EVERY prompt (invariant 5)."""
@@ -735,7 +737,8 @@ Speak only as yourself; never write lines for another participant.{extra}"""
         key = hashlib.sha1(q.encode("utf-8", "ignore")).hexdigest()
         if key not in self._mem_cache:
             try:
-                self._mem_cache[key] = st.block(q)
+                self._mem_cache[key] = st.block(q, line=(lambda r: lang.memory_line(r, self.cfg))
+                                                if lang.enabled(self.cfg) else None)
             except Exception as e:  # noqa: BLE001
                 warn(f"team memory lookup failed ({str(e)[:120]})")
                 self._mem_cache[key] = ""
@@ -767,7 +770,8 @@ Speak only as yourself; never write lines for another participant.{extra}"""
     def findings_block(self, max_bytes: int | None = None) -> str:
         return evidence.render_findings(
             self.findings, self.findings_round, max_entries=int(self.cfg.get("findings_max_entries", 20)),
-            max_bytes=int(self.cfg.get("findings_max_bytes", 4000) if max_bytes is None else max_bytes))
+            max_bytes=int(self.cfg.get("findings_max_bytes", 4000) if max_bytes is None else max_bytes),
+            line=(lambda r: lang.finding_line(r, self.cfg)) if lang.enabled(self.cfg) else None)
 
     # ------------------------------------------------------------------ b3 prompt assembly (A1 order)
     def freeze_rounds(self) -> None:

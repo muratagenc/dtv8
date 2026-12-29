@@ -236,7 +236,7 @@ def _finding_line(r: dict) -> str:
 
 
 def render_findings(rows: list[dict], checked_round: int | None, *, max_entries: int = 20,
-                    max_bytes: int = 4000) -> str:
+                    max_bytes: int = 4000, line=None) -> str:
     """The pinned block. '' when no fact-check ran (A3: never a vacuous 'no open findings').
     Order: OPEN/DISPUTED oldest first, then closed oldest first. Over the cap, closed rows go first (oldest
     first); unsettled rows are dropped only when they alone overflow (newest first), with a visible count."""
@@ -256,7 +256,8 @@ def render_findings(rows: list[dict], checked_round: int | None, *, max_entries:
         lines = [FINDINGS_HEAD, summary]
         if not rows:
             lines.append("No findings recorded by the last check.")
-        lines += [_finding_line(r) for r in u] + [_finding_line(r) for r in cl]
+        fmt = line or _finding_line                          # line: dtv8.lang.finding_line when lang is on
+        lines += [fmt(r) for r in u] + [fmt(r) for r in cl]
         if len(unsettled) > len(u):
             lines.append(f"+{len(unsettled) - len(u)} more OPEN/DISPUTED findings not shown (still unsettled).")
         if len(closed) > len(cl):
