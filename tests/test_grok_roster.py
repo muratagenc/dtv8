@@ -43,10 +43,11 @@ class GrokPromptFile(unittest.TestCase):
             agent = config.grok_agent()
             agent["debate_cmd"] = [str(fake), *agent["debate_cmd"][1:]]
             agent["timeout"] = 10
+            before = set(Path(tempfile.gettempdir()).glob("dtv8-grok-*.txt"))   # a real grok turn may be running
             out = runner.run_cli(agent, "review this plan", False, Path(td))
             self.assertEqual(out, "review this plan")
-            leftovers = [p for p in Path(tempfile.gettempdir()).glob("dtv8-grok-*.txt")]
-            self.assertEqual(leftovers, [])
+            leftovers = set(Path(tempfile.gettempdir()).glob("dtv8-grok-*.txt")) - before
+            self.assertEqual(leftovers, set())
 
 
 if __name__ == "__main__":
