@@ -23,3 +23,9 @@
    (callers register their own forms, e.g. dtv8 memory items), caller-supplied ledger, no room/member/vendor names,
    English decode part of the contract. Public fixtures generic/anonymized; dtv8's 20 real turns + live runs stay in dtv8.
    dtv8 keeps a thin adapter (lang flag, render, English fallback). Gate fails -> no lib, no lang.py.
+
+DONE 2026-12-28 21:15 (Claude): items 3 + 6a. Canary (live agy, fake key folder): agy deny rules + --sandbox block its
+file tools but NOT shell (`cat`/`cp` leaked); without --dangerously-skip-permissions headless agy can't write at all.
+Fix = OS level, generic: runner.isolate_build wraps every WRITING call in bwrap with a tmpfs over each SECRET_DIR (never
+over the project). Verified live: agy (secret hidden, build ok), Claude via claude_cli (build ok), Grok (build ok; its
+shell sees the sandbox mounts). 6b, 6c, mid-edit hand-off: DONE 7404c44.

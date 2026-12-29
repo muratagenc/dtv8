@@ -325,6 +325,34 @@ def take_usage() -> dict | None:
     return info
 
 
+_isolation_warned = False
+
+
+def isolate_build(cmd: list[str], cwd: Path, a: dict | None = None) -> list[str]:
+    """Run a WRITING (build) call with the secret/key folders hidden at the OS level (bubblewrap: an empty tmpfs over
+    each one). A CLI's own permission rules only cover its file tools; a shell command can still read any file
+    (agy canary 2026-12-28: deny rules + --sandbox, `cat` still leaked). Generic: every builder, any vendor.
+    Off with the member key "isolate_builds": false or DTV8_NO_ISOLATION=1. No bwrap: a warning, run as before."""
+    global _isolation_warned
+    if (a or {}).get("isolate_builds", True) is False or os.environ.get("DTV8_NO_ISOLATION") == "1":
+        return cmd
+    bw = shutil.which("bwrap")
+    if not bw:
+        if not _isolation_warned:
+            warn("bubblewrap (bwrap) not found: build turns can read your key folders through shell commands. "
+                 "Install it (apt install bubblewrap) to hide them.")
+            _isolation_warned = True
+        return cmd
+    from .config import SECRET_DIRS
+    proj = Path(cwd).resolve()
+    hide = []
+    for d in SECRET_DIRS:
+        p = Path(d).expanduser()
+        if p.is_dir() and not (proj == p.resolve() or p.resolve() in proj.parents):   # never hide the project
+            hide += ["--tmpfs", str(p)]
+    return [bw, "--dev-bind", "/", "/", *hide, "--die-with-parent", "--", *cmd]
+
+
 def _run_cli_once(a: dict, prompt: str, can_write: bool, cwd: Path, read_dirs=()) -> str | None:
     _usage_tls.info = None                      # never report a previous call's usage for this one
     cmd, stdin = build_command(a, prompt, can_write, cwd, read_dirs)
@@ -339,15 +367,16 @@ def _run_cli_once(a: dict, prompt: str, can_write: bool, cwd: Path, read_dirs=()
     cc = optional("claude_cli") if Path(cmd[0]).name == "claude" else None   # only Claude goes through claude_cli
     if Path(cmd[0]).name == "claude":
         _usage_tls.info = {"claude": True, "usage": None}   # a failed / timed-out call is still a Claude call
+    run_cmd = isolate_build(cmd, cwd, a) if can_write else cmd
     try:
         if Path(cmd[0]).name == "claude" and cc is not None and hasattr(cc, "run_command"):
             try:
-                r = cc.run_command(cmd, input=stdin, cwd=cwd, timeout=timeout,
+                r = cc.run_command(run_cmd, input=stdin, cwd=cwd, timeout=timeout,
                                    env=tool_env(a.get("pass_env", ())), seat="debate-team")
             except cc.ClaudeLimitError as e:
                 raise RuntimeError(f"exit 1: {e}") from None
         else:
-            r = run_group(cmd, input=stdin, cwd=cwd, timeout=timeout, env=tool_env(a.get("pass_env", ())))
+            r = run_group(run_cmd, input=stdin, cwd=cwd, timeout=timeout, env=tool_env(a.get("pass_env", ())))
     except (subprocess.TimeoutExpired, TimeoutError):
         raise RuntimeError(f"timed out after {timeout}s") from None
     except OSError as e:

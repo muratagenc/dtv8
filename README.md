@@ -71,6 +71,12 @@ ln -s ~/dtv8/dtv8.py ~/.local/bin/dtv8
 
 ## Settings, isolation, and compatibility
 
+**Build turns are sandboxed (needs `bubblewrap`: `apt install bubblewrap`).** A member that may change files runs inside
+`bwrap` with every key folder (`~/.ssh`, `~/.gnupg`, `~/.config/sharedlib`, `~/.config/dtv*`, ...) replaced by an empty
+folder, so neither its file tools nor its shell commands can read your keys. A CLI's own permission rules are not enough:
+in a test, agy's deny rules blocked its file tool but `cat` in its shell still read the file. Turn off per member with
+`"isolate_builds": false`, or for a run with `DTV8_NO_ISOLATION=1`. Without bwrap installed, dtv8 warns once and runs as before.
+
 - Settings, transcripts, checkpoints, progress, usage memory, and quality history live in `~/.config/dtv8/` (overridable via `--home DIR` or `$DTV8_HOME`).
 - First run seeds `config.json` read-only from `~/.config/dtv3/config.json` (else `dtv2`, else `debating`) without modifying any existing tool.
 - `keys.env` is read into memory only (from `dtv8` → `dtv3` → `dtv2` → `debating`) and never copied or printed.
