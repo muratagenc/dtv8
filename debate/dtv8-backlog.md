@@ -47,3 +47,10 @@ ignored when lang_frozen is on. Off = byte-identical (sha checked against previo
 (multi-round tasks, arms English / terse (compact) / D8-at-freeze, wall time primary) before any default-on.
 DONE (noted 2026-12-29 by Claude): item 1 was built in b0.1 (room.probe_paused + probe.py: one tiny live call per paused
 account; lifts the pause on an answer, moves the reset time on a limit reply; commit 6ac99a1 "b0.1 reviewed").
+
+## From release review round 2 (2026-12-29, both PASS; non-blocking)
+- --set: fractional value for an int key is kept as float; nan/inf crash int() (exit 1); str keys coerce "123"/"true".
+- doctor's stand-in is_paused still shows a clock-released unprobeable account as paused.
+- Prober.can_probe ignores dropped members (mixed account: dropped probeable + active unprobeable stays paused).
+- build_hide_dirs only read per member, not from top-level cfg; standalone secret FILES are not hidden (dirs only).
+- voice (claude_cli) and API build turns are not wrapped in bubblewrap (off the default writing path today).
