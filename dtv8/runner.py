@@ -326,29 +326,65 @@ def take_usage() -> dict | None:
 
 
 _isolation_warned = False
+_bwrap_works: dict[str, bool] = {}
+
+
+def _bwrap_starts(bw: str) -> bool:
+    """One real start per process (release review 2026-12-29: no fallback when bwrap is present but cannot start,
+    e.g. user namespaces disabled). Cached."""
+    if bw not in _bwrap_works:
+        try:
+            r = subprocess.run([bw, "--dev-bind", "/", "/", "--die-with-parent", "--", "true"],
+                               capture_output=True, timeout=20)
+            _bwrap_works[bw] = r.returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            _bwrap_works[bw] = False
+    return _bwrap_works[bw]
+
+
+def build_hidden_dirs(cmd: list[str], a: dict | None = None) -> list[Path]:
+    """Folders a build turn must not see: SECRET_DIRS, the member's/config's "build_hide_dirs", and the claude_cli
+    account folders (logins) when claude_cli is installed and the builder is not the claude program itself (release
+    review 2026-12-29: Claude logins were readable from grok/agy build shells). Symlinks are resolved."""
+    from .config import SECRET_DIRS
+    want = [Path(d).expanduser() for d in SECRET_DIRS]
+    want += [Path(d).expanduser() for d in ((a or {}).get("build_hide_dirs") or ())]
+    cc = optional("claude_cli")
+    acc = getattr(cc, "ACCOUNTS", None) if cc else None
+    if acc and Path(cmd[0]).name != "claude":
+        want.append(Path(acc))
+    out: list[Path] = []
+    for p in want:
+        try:
+            r = p.resolve()
+        except OSError:
+            continue
+        if r.is_dir() and r not in out:
+            out.append(r)
+    return out
 
 
 def isolate_build(cmd: list[str], cwd: Path, a: dict | None = None) -> list[str]:
     """Run a WRITING (build) call with the secret/key folders hidden at the OS level (bubblewrap: an empty tmpfs over
     each one). A CLI's own permission rules only cover its file tools; a shell command can still read any file
     (agy canary 2026-12-28: deny rules + --sandbox, `cat` still leaked). Generic: every builder, any vendor.
-    Off with the member key "isolate_builds": false or DTV8_NO_ISOLATION=1. No bwrap: a warning, run as before."""
+    Off with the member key "isolate_builds": false or DTV8_NO_ISOLATION=1. No bwrap, or a bwrap that cannot start:
+    a warning, run as before."""
     global _isolation_warned
     if (a or {}).get("isolate_builds", True) is False or os.environ.get("DTV8_NO_ISOLATION") == "1":
         return cmd
     bw = shutil.which("bwrap")
-    if not bw:
+    if not bw or not _bwrap_starts(bw):
         if not _isolation_warned:
-            warn("bubblewrap (bwrap) not found: build turns can read your key folders through shell commands. "
-                 "Install it (apt install bubblewrap) to hide them.")
+            warn(("bubblewrap (bwrap) not found" if not bw else "bubblewrap (bwrap) cannot start here")
+                 + ": build turns can read your key folders through shell commands. "
+                 "Install/enable it (apt install bubblewrap) to hide them.")
             _isolation_warned = True
         return cmd
-    from .config import SECRET_DIRS
     proj = Path(cwd).resolve()
     hide = []
-    for d in SECRET_DIRS:
-        p = Path(d).expanduser()
-        if p.is_dir() and not (proj == p.resolve() or p.resolve() in proj.parents):   # never hide the project
+    for p in build_hidden_dirs(cmd, a):
+        if not (proj == p or p in proj.parents):                # never hide the project
             hide += ["--tmpfs", str(p)]
     return [bw, "--dev-bind", "/", "/", *hide, "--die-with-parent", "--", *cmd]
 

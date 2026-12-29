@@ -23,6 +23,16 @@ class BuildIsolation(unittest.TestCase):
         p = mock.patch("dtv8.config.SECRET_DIRS", (str(self.secret), str(self.tmp / "missing")))
         p.start()
         self.addCleanup(p.stop)
+        self.accounts = self.tmp / "claude_cli_accounts"           # stands in for claude_cli.ACCOUNTS
+        self.accounts.mkdir()
+        fake_cc = type("cc", (), {"ACCOUNTS": self.accounts})
+        real_optional = runner.optional
+        o = mock.patch.object(runner, "optional", side_effect=lambda m: fake_cc if m == "claude_cli" else real_optional(m))
+        o.start()
+        self.addCleanup(o.stop)
+        w = mock.patch.dict(runner._bwrap_works, {"/usr/bin/bwrap": True})
+        w.start()
+        self.addCleanup(w.stop)
 
     def wrap(self, cmd, proj=None, a=None, bw: "str | None" = "/usr/bin/bwrap"):
         with mock.patch.object(runner.shutil, "which", return_value=bw):
@@ -59,6 +69,23 @@ class BuildIsolation(unittest.TestCase):
             runner._run_cli_once(a, "x", True, self.project)
         self.assertEqual(seen[0][0], "other")
         self.assertEqual(seen[1][0], "/usr/bin/bwrap")
+
+    def test_claude_logins_hidden_from_other_builders(self):
+        """release review 2026-12-29 (Grok, Gemini): claude_cli account folders were readable in grok/agy builds."""
+        self.assertIn(str(self.accounts), self.wrap(["agy", "-p", "x"]))
+        self.assertIn(str(self.accounts), self.wrap(["/usr/bin/grok", "-p", "x"]))
+        self.assertNotIn(str(self.accounts), self.wrap(["claude", "-p", "x"]))   # it needs its own login
+
+    def test_symlinked_secret_dir_hides_its_target(self):
+        link = self.tmp / "link-to-keys"
+        link.symlink_to(self.secret)
+        with mock.patch("dtv8.config.SECRET_DIRS", (str(link),)):
+            cmd = self.wrap(["agy"])
+        self.assertIn(str(self.secret.resolve()), cmd)
+
+    def test_bwrap_that_cannot_start_falls_back(self):
+        with mock.patch.dict(runner._bwrap_works, {"/usr/bin/bwrap": False}):
+            self.assertEqual(self.wrap(["x"]), ["x"])
 
     @unittest.skipUnless(shutil.which("bwrap"), "bubblewrap not installed")
     def test_real_bwrap_hides_key_file_from_shell(self):

@@ -93,6 +93,28 @@ class BrainstormRoom(fakes.TempHome):
             self.assertEqual(out["rejected_over_cap"], 0)
             room.close()                              # releases the project lock before the next room
 
+    def test_failed_retry_does_not_reread_first_reply(self):
+        """release review 2026-12-29: a retry that fails (no new reply) must not ingest the first reply twice."""
+        base = member("m2")
+
+        def m2(prompt, can_write, cwd, n):
+            if "(diverge)" in prompt:
+                if "no line in the required form" in prompt:
+                    raise RuntimeError("usage limit reached, try again at 5pm")
+                return "I think we should consider several things."
+            return base(prompt, can_write, cwd, n)
+        caller = fakes.FakeCaller({"lead": member("lead"), "m1": member("m1"), "m2": m2})
+        room = self.room(fakes.make_cfg(), caller=caller)
+        brainstorm.run(room, "q", rounds=3)
+        turns = [t for t in room.brainstorm_ledger.turns if t[0] == "m2" and t[1] == 1]
+        self.assertEqual(len(turns), 1)
+
+    def test_full_list_round_asks_for_no_new_ideas(self):
+        room, caller, out = self.run_bs(brainstorm_max_ideas=4)
+        builds = [c["prompt"] for c in caller.calls if "(build)" in c["prompt"]]
+        self.assertTrue(builds and all("do NOT add new ideas" in b for b in builds))
+        self.assertFalse(any("up to 0" in b or "up to 1 NEW" in b for b in builds))
+
     def test_order_check(self):
         self.assertTrue(brainstorm.order_ok("## #i3 x\n## #i12 y\n## #i1 z", ["#i3", "#i12", "#i1"]))
         self.assertFalse(brainstorm.order_ok("## #i12 y\n## #i3 x", ["#i3", "#i12"]))

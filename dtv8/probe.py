@@ -31,6 +31,13 @@ def enabled(cfg: dict) -> bool:
     return bool(_cfg(cfg, "probe_paused")) and int(_cfg(cfg, "probe_cap")) > 0
 
 
+def probeable(a: dict) -> bool:
+    """A CLI member (debate_cmd) can be probed only with a tool-free probe_cmd (b0.1 ruling 8, fail closed); other
+    kinds (API, voice) always can. Release review 2026-12-29: an account with no probeable member was never
+    released by a probe; is_paused now lets the clock release it (as in dtv7)."""
+    return not a.get("debate_cmd") or bool(a.get("probe_cmd"))
+
+
 def _is_error_reply(text: str) -> bool:
     """the owner 2026-12-28: a limit / login error printed with exit 0 starts the reply (e.g. a long 401 page); a healthy
     answer that only mentions "rate limit" further down is an answer. So only the head of a long reply is checked."""
@@ -56,11 +63,15 @@ class Prober:
     def exhausted(self, acct: str) -> bool:
         return self.count.get(acct, 0) >= int(_cfg(self.cfg, "probe_cap"))
 
+    def can_probe(self, acct: str) -> bool:
+        """True when at least one enabled member of the account can make a tool-free probe call."""
+        return any(account_of(n, a) == acct and a.get("enabled") and probeable(a) for n, a in self.agents.items())
+
     def vehicle(self, acct: str, skip: set[str] = frozenset(), prefer: str | None = None) -> str | None:
         """The member that makes the call: the one that caused the pause (paused_by) if still usable, else the
         account's first enabled member."""
         names = [n for n, a in self.agents.items()
-                 if account_of(n, a) == acct and n not in skip and a.get("enabled")]
+                 if account_of(n, a) == acct and n not in skip and a.get("enabled") and probeable(a)]
         if prefer in names:
             return prefer
         return names[0] if names else None

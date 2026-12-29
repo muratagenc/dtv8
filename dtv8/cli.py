@@ -585,16 +585,47 @@ def _apply_cli_cfg(cfg: dict, args) -> None:
         key, sep, val = kv.partition("=")
         key = key.strip()
         if not sep or key not in DEFAULT_CONFIG or key == "agents":
-            raise SystemExit(f"--set {kv!r}: use KEY=VALUE with a known config key (not agents)")
-        try:
-            cfg[key] = json.loads(val)
-        except ValueError:
-            cfg[key] = val                                  # this session only; config file unchanged
+            _usage_exit(f"--set {kv!r}: use KEY=VALUE with a known config key (not agents)")
+        cfg[key] = _set_value(key, val.strip(), DEFAULT_CONFIG[key])   # this session only; config file unchanged
     for n in [x.strip() for x in args.off.split(",") if x.strip()]:
         if n in cfg["agents"]:
             cfg["agents"][n]["enabled"] = False          # this session only; config file unchanged
         else:
             warn(f"--off: there is no member called {n!r} (members: {', '.join(cfg['agents'])})")
+
+
+def _usage_exit(msg: str) -> None:
+    """A bad command line: message on stderr, exit 2 (argparse's usage-error code)."""
+    print(f"dtv8: error: {msg}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+_TRUE, _FALSE = {"true", "yes", "on", "1"}, {"false", "no", "off", "0"}
+
+
+def _set_value(key: str, val: str, default):
+    """--set VALUE parsed against the default's type (release review 2026-12-29: 'lang=False' was the truthy text
+    "False"). Booleans accept true/false/yes/no/on/off/1/0 in any case; numbers must parse; other keys: JSON, else
+    text. A value of the wrong type is a usage error (exit 2)."""
+    if isinstance(default, bool):
+        if val.lower() in _TRUE:
+            return True
+        if val.lower() in _FALSE:
+            return False
+        _usage_exit(f"--set {key}={val}: {key} is true/false")
+    if isinstance(default, (int, float)) and default is not None:
+        try:
+            num = float(val)
+        except ValueError:
+            _usage_exit(f"--set {key}={val}: {key} is a number")
+        return int(num) if isinstance(default, int) and num == int(num) else num
+    try:
+        v = json.loads(val)
+    except ValueError:
+        v = val
+    if isinstance(default, (list, dict)) and not isinstance(v, type(default)):
+        _usage_exit(f"--set {key}={val}: {key} needs a JSON {type(default).__name__}")
+    return v
 
 
 def _main(args, make_room) -> int:

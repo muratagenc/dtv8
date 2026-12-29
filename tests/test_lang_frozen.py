@@ -66,6 +66,15 @@ class FrozenD8(fakes.TempHome):
         calls = [c["name"] for c in caller.calls if "Read these D8 memory items" in c["prompt"]]
         self.assertEqual(sorted(calls), ["lead", "m1", "m2"])               # every active member read-back probed
 
+    def test_resume_past_round_one_still_decides(self):
+        """release review 2026-12-29 (Gemini): a resumed room starts at round >= 2; start() must still run, else
+        _decided is never set and the first encode waits forever."""
+        r, caller = self.mk()
+        r.round_no = 2                            # as restored by --resume
+        r.round()
+        self.assertTrue(r.compactor._decided.is_set())
+        self.assertIn(r.compactor.state, ("on", "off"))
+
     def test_short_session_stays_off(self):
         r, caller = self.mk(_target_rounds=2)
         r.round()

@@ -121,6 +121,22 @@ class ProbeCase(ProbeBase):
         self.assertTrue(r.is_paused("opus"))
         self.assertIn("claude", mem.active())                      # new reset time written
 
+    def test_account_without_probeable_member_is_released_by_the_clock(self):
+        """release review 2026-12-29: a CLI member with no probe_cmd can never be probed; its account must not stay
+        out forever, so the passed reset time releases it (as in dtv7), and no probe call is attempted."""
+        r, caller, mem = self.mk(until_in=-5)
+        for n, a in r.agents.items():
+            if r.account(n) == "claude":
+                a.pop("probe_cmd", None)
+        self.assertFalse(r.is_paused("opus"))
+        self.assertEqual([x["reason"] for x in r.probe_paused()], ["no member"])
+        self.assertEqual(caller.names(), [])
+        r.close()                                                   # releases the project lock
+        r2, _, _ = self.mk(until_in=60)                            # a running pause still holds
+        for a in r2.agents.values():
+            a.pop("probe_cmd", None)
+        self.assertTrue(r2.is_paused("opus"))
+
     def test_expired_and_probe_ok_rejoins(self):
         r, caller, mem = self.mk(until_in=-5)
         r.probe_paused()

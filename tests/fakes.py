@@ -19,7 +19,8 @@ from dtv8.runner import LimitGate  # noqa: E402
 
 def member(cmd: str = "claude", **kw) -> dict:
     a = {"type": "cli", "enabled": True, "label": kw.pop("label", "Fake"), "hands_on": True,
-         "debate_cmd": [cmd, "-p"], "build_cmd": [cmd, "-p"], "timeout": 5}
+         "debate_cmd": [cmd, "-p"], "build_cmd": [cmd, "-p"], "probe_cmd": [cmd, "-p"], "timeout": 5}
+    # probe_cmd: as a loaded config has it (config.normalize backfills it for known CLIs)
     a.update(kw)
     return a
 
