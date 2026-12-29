@@ -195,6 +195,14 @@ class Room:
         self.frozen = prefix.FrozenStore(self.log_path.with_suffix(".frozen"))
         self.frozen_files: dict | None = None      # {"root": str, "text": str}
         self.compactor = compact.Compactor(cfg, record=self._compact_record)   # b5: inert unless cfg["compact"]
+        if lang.frozen_requested(cfg):           # b3 (trio 2026-12-28): D8 encode-at-freeze replaces the compactor
+            if self.compactor.enabled:
+                self.notes.append("compact is ignored: lang_frozen (D8 encode-at-freeze) uses the same slot")
+            tr = cfg.get("_target_rounds")
+            self.compactor = lang.FrozenEncoder(
+                cfg, call=lambda m, p: self.call(m, p, mode="readonly")[0], members=self.active,
+                target_rounds=int(tr) if tr else None, sidecar=self.session.path.with_suffix(".d8.jsonl"),
+                note=lambda msg: self.log("system", "system", msg))
         self._memory: memory.MemoryStore | None = None
         self._memory_failed = False
         self._mem_cache: dict[str, str] = {}
@@ -1265,6 +1273,8 @@ Rules:
             warn("No agents are ready. Run /doctor to see what's missing.")
             return
         self.round_no += 1
+        if self.round_no == 1 and isinstance(self.compactor, lang.FrozenEncoder):
+            self.compactor.start()               # b3: encoder + read-back probes in the background
         self.freeze_rounds()                     # b3/A2: rounds <= round_no-2 frozen once, before any prompt
         self.round_ok = set()
         self.lead_skip = set()

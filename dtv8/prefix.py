@@ -43,7 +43,8 @@ def chunk_text(entries: list[dict], take=None) -> tuple[str, int]:
     for e in entries:
         s = take(e) if take else None
         if s:
-            e, n = render_compacted(e, s), n + 1
+            from .lang import D8Text                      # b3: a D8 frozen form is complete (mark included)
+            e, n = ({**e, "text": str(s)} if isinstance(s, D8Text) else render_compacted(e, s)), n + 1
         out.append(render.block(e) + "\n")
     return "".join(out), n
 

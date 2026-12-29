@@ -38,3 +38,10 @@ PARTLY DONE 2026-12-28 23:06 (Claude): item 4 + roadmap b2. d8lang v0.1.0 has a 
 adapter: D8 codebook in the shared prefix; team memory and findings written as D8 memory lines BY CODE (no model call,
 always valid D8, English kept in the DB/rows). Live read-back: Sonnet and Grok 4.7 answered 4/4 questions on D8 memory.
 STILL OPEN (b3): member messages + frozen history in D8 need an encoding call per message (cost/latency to measure).
+DONE (Claude, see wlog time): b3 option A per boss trio (debate/trio-b3-20261228.md). lang.FrozenEncoder: lang_frozen +
+lang_encoder (member); start probes once in the background at round 1 (planned rounds < 3 -> off; encoder must pass 3
+generic fixtures at median <= lang_max_ratio 0.85; EVERY active member must pass the 4-question read-back, graded
+exactly); turns >= lang_min_chars encoded in the background; frozen rounds use checked D8 ([D8] mark), English
+otherwise; transcript/.md log stay English; sidecar <session>.d8.jsonl has en + d8 + problems per turn; compact is
+ignored when lang_frozen is on. Off = byte-identical (sha checked against previous commit). NEXT: the A/B experiment
+(multi-round tasks, arms English / terse (compact) / D8-at-freeze, wall time primary) before any default-on.
