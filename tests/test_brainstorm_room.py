@@ -72,6 +72,27 @@ class BrainstormRoom(fakes.TempHome):
         self.assertEqual(len(votes), 3)                                         # one TOP call per member
         self.assertEqual(out["rounds_completed"], 4)                            # diverge, build, vote, score
 
+    def test_cap_is_fair_in_a_big_room(self):
+        agents = {n: fakes.member("claude", label=n) for n in ["lead"] + [f"m{i}" for i in range(1, 9)]}
+
+        def five(name):
+            def fn(prompt, can_write, cwd, n):
+                if "(diverge)" in prompt:
+                    return "\n".join(f"IDEA: {name} idea {j} — text" for j in range(5))
+                return "SAME: #i1 = #i2"
+            return fn
+        for cap, want_each in ((None, 5), (30, 3)):
+            caller = fakes.FakeCaller({n: five(n) for n in agents})
+            cfg = fakes.make_cfg(agents=agents, **({"brainstorm_max_ideas": cap} if cap else {}))
+            room = self.room(cfg, caller=caller)
+            out = brainstorm.run(room, "q", rounds=3)
+            per = {}
+            for it in room.brainstorm_ledger.ideas.values():
+                per[it.author] = per.get(it.author, 0) + 1
+            self.assertEqual(set(per.values()), {want_each}, (cap, per))     # every member gets the same quota
+            self.assertEqual(out["rejected_over_cap"], 0)
+            room.close()                              # releases the project lock before the next room
+
     def test_order_check(self):
         self.assertTrue(brainstorm.order_ok("## #i3 x\n## #i12 y\n## #i1 z", ["#i3", "#i12", "#i1"]))
         self.assertFalse(brainstorm.order_ok("## #i12 y\n## #i3 x", ["#i3", "#i12"]))

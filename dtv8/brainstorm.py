@@ -72,6 +72,7 @@ class Ledger:
     max_ideas: int | None = None                                 # hard cap on ideas (None = no cap)
     criteria: int | None = None                                  # exact numbers per SCORE line (None = any)
     rejected_over_cap: int = 0
+    over_quota: int = 0                                          # ideas past a member's per-turn quota
     wrong_score_count: int = 0
     malformed_by: dict = dataclasses.field(default_factory=dict)     # member -> malformed lines
     same_marks: dict = dataclasses.field(default_factory=dict)       # (low, high) -> [members]
@@ -102,6 +103,7 @@ class Ledger:
             m = _IDEA.match(line)
             if m:
                 if max_new is not None and len(new) >= max_new:
+                    self.over_quota += 1
                     continue
                 if self.max_ideas is not None and len(self.ideas) >= self.max_ideas:
                     self.rejected_over_cap += 1
@@ -384,11 +386,16 @@ def run(room, brief: str, *, rounds: int = 3, speaker: str = "user") -> dict:
     n_top = int(cfg.get("brainstorm_top") or 5)
     short_n = int(cfg.get("brainstorm_shortlist") or 12)
     max_bytes = int(cfg.get("brainstorm_block_bytes") or 4000)
-    L = Ledger(max_ideas=int(cfg.get("brainstorm_max_ideas") or 30), criteria=len(crit))
-    room.brainstorm_ledger = L
-    room.phase = "brainstorm"
     stats: dict = {}
     names = room._seat_filter(room.active())
+    # Live run 2026-12-29: a fixed cap of 30 with 9 members x 5 ideas let the first-parsed members fill the list and
+    # dropped 42 ideas. The default cap now grows with the room, and each member's quota per round is shrunk so the
+    # round fits the cap: nobody is starved because of answer order.
+    cap = int(cfg.get("brainstorm_max_ideas") or max(30, len(names) * (n_ideas + n_more)))
+    n_ideas = max(1, min(n_ideas, cap // max(1, len(names))))
+    L = Ledger(max_ideas=cap, criteria=len(crit))
+    room.brainstorm_ledger = L
+    room.phase = "brainstorm"
     room.add(speaker, brief or "", human=True, round_no=1)
 
     def own(n: str) -> str:
@@ -399,8 +406,13 @@ def run(room, brief: str, *, rounds: int = 3, speaker: str = "user") -> dict:
            max_new=n_ideas, stats=stats)
     k = 1
     for k in range(2, max(3, rounds)):
-        _phase(room, L, names, k, lambda n, k=k: BUILD.format(ledger=L.block(max_bytes), k=k, name=n, n=n_more),
-               f"brainstorm round {k}: build…", max_new=n_more, stats=stats)
+        room_left = cap - len(L.ideas)
+        if room_left < len(names):
+            info(f"  brainstorm: the idea cap ({cap}) is nearly full; round {k} only marks duplicates")
+        more = max(0, min(n_more, room_left // max(1, len(names))))
+        _phase(room, L, names, k, lambda n, k=k, more=more: BUILD.format(ledger=L.block(max_bytes), k=k, name=n,
+                                                                        n=max(1, more)),
+               f"brainstorm round {k}: build…", max_new=more, stats=stats)
     k += 1
     shortlist = L.live()
     if len(shortlist) > short_n:
@@ -442,6 +454,7 @@ def run(room, brief: str, *, rounds: int = 3, speaker: str = "user") -> dict:
     return {"criteria": crit, "ideas": ranked, "not_enough_ratings": thin, "shortlist": shortlist,
             "synthesis": synthesis, "synthesis_order_ok": ok, "pending_same": L.pending_same(),
             "malformed_lines": L.malformed, "malformed_by": dict(L.malformed_by),
-            "rejected_over_cap": L.rejected_over_cap, "wrong_score_count": L.wrong_score_count,
+            "rejected_over_cap": L.rejected_over_cap, "over_quota": L.over_quota, "idea_cap": cap,
+            "wrong_score_count": L.wrong_score_count,
             "self_scores_ignored": L.self_scores_ignored, "retries": stats.get("retries", 0),
             "rounds_completed": k}
