@@ -186,6 +186,7 @@ DEFAULT_CONFIG: dict = {
     "evidence_required": True,     # v4 #4: require file:line or command proof for numeric/code claims
     "fact_check": False,           # v4 #4: run a pre-consensus fact-check turn on key/uncited claims
     "findings_max_entries": 20,    # b4: most rows in the pinned findings block (OPEN/DISPUTED kept first)
+    "memory": True,                # team memory across sessions (room.memory_store); --set memory=false for clean studies
     "lang": False,                 # b2: D8 (d8lang library) in prompts; off = byte-identical prompts
     "lang_version": None,          # D8 codebook version (None = the library's default)
     "lang_frozen": False,          # b3: encode member turns to D8 for FROZEN rounds (needs lang + lang_encoder)
